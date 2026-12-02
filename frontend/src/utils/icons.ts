@@ -30,8 +30,8 @@ export const AIRPLANE_ICON_DOMESTIC = AIRPLANE_ICON_PRIVATE;
 export const AIRPLANE_ICON_GROUND = createSvgDataUrl(AIRPLANE_PATH_COMMERCIAL, '#94a3b8');
 export const AIRPLANE_ICON_WHITE = createSvgDataUrl(AIRPLANE_PATH_COMMERCIAL, '#ffffff');
 
-// 2. Maritime Vessel (Ship)
-const VESSEL_PATH = `<path d="M12 2L4 9v7l8 6 8-6V9l-8-7zm0 3.5l5 4.38v4.24l-5 3.75-5-3.75V9.88l5-4.38z"/>`;
+// 2. Maritime Vessel (Ship) - Directional bow-up silhouette (0 deg North)
+const VESSEL_PATH = `<path fill-rule="evenodd" d="M12 1.5L17.5 9.5L16.5 21H7.5L6.5 9.5L12 1.5ZM12 5.2L9.2 9.8V16.8H14.8V9.8L12 5.2Z"/>`;
 export const VESSEL_ICON_CYAN = createSvgDataUrl(VESSEL_PATH, '#06b6d4');
 export const VESSEL_ICON_WHITE = createSvgDataUrl(VESSEL_PATH, '#ffffff');
 

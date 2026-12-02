@@ -103,7 +103,7 @@ export const RoutePlannerModal: React.FC<RoutePlannerModalProps> = ({
       });
       onSelectRoute(plan);
       if (onFlyToRoute && plan.origin) {
-        onFlyToRoute([plan.origin.latitude, plan.origin.longitude], 4);
+        onFlyToRoute([plan.origin.longitude, plan.origin.latitude], 4);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to compute route');
@@ -420,7 +420,7 @@ export const RoutePlannerModal: React.FC<RoutePlannerModalProps> = ({
                   <button
                     className="route-action-btn primary"
                     onClick={() => {
-                      onFlyToRoute([activeRoute.origin.latitude, activeRoute.origin.longitude], 4);
+                      onFlyToRoute([activeRoute.origin.longitude, activeRoute.origin.latitude], 4);
                       onClose();
                     }}
                   >

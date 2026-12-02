@@ -253,10 +253,14 @@ export type VesselState = {
     callsign?: string | null;
     flag: string;
     ship_type: string;
-    sog_knots: number;
+    sog_knots?: number;
+    sog?: number;
     cog_degrees?: number | null;
+    cog?: number | null;
     heading_degrees?: number | null;
+    heading?: number | null;
     draft_meters?: number | null;
+    draft?: number | null;
     destination: string;
     eta?: string | null;
     nav_status: string;

@@ -439,9 +439,9 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
     locator = data.evidence_locator;
     contentHash = data.evidence_content_hash;
 
-    const sog = attr.sog_knots;
-    const cog = attr.cog_degrees;
-    const hdg = attr.heading_degrees ?? cog;
+    const sog = attr.sog_knots ?? attr.sog;
+    const cog = attr.cog_degrees ?? attr.cog;
+    const hdg = attr.heading_degrees ?? attr.heading ?? cog;
     const navStatus = attr.nav_status || 'Unknown';
 
     quickStats = [
@@ -560,9 +560,9 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
     const attr = data.attributes || {};
     title = data.canonical_name || `Facility ${attr.node_id || ''}`;
     categoryTag = `INFRASTRUCTURE · ${attr.node_type?.toUpperCase() || 'NODE'}`;
-    truthClass = 'OBSERVED';
+    truthClass = data.truth_class || 'OBSERVED';
     timestamp = data.observed_at || data.starts_at;
-    sourceName = 'Global Strategic Infrastructure Registry';
+    sourceName = data.source_name || 'Global Strategic Infrastructure Registry';
     locator = data.evidence_locator;
     contentHash = data.evidence_content_hash;
 
@@ -575,9 +575,11 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
     properties = {
       'Facility ID': attr.node_id || undefined,
       'Facility Classification': attr.node_type?.toUpperCase() || undefined,
+      'City': attr.city || undefined,
       'Host Country': attr.country || undefined,
       'IATA / Primary Code': attr.primary_code || undefined,
       'ICAO / Secondary Code': attr.secondary_code || undefined,
+      'Annual Throughput': attr.annual_teu || undefined,
       'Operator': attr.operator || undefined,
       'Surface Elevation': attr.elevation_m !== undefined ? `${attr.elevation_m} m MSL` : undefined,
       'Coordinates': `[${data.latitude?.toFixed(4)}°, ${data.longitude?.toFixed(4)}°]`,
@@ -944,14 +946,17 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
               </span>
               <span
                 style={{
-                  color: 'var(--grn)',
+                  color: !contentHash && !locator && data?.attributes?.status === 'CURATED GATEWAY' ? 'var(--amber)' : 'var(--grn)',
                   fontSize: '9px',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '3px',
                 }}
               >
-                <ShieldCheck size={11} /> VERIFIED PROVENANCE
+                <ShieldCheck size={11} />{' '}
+                {!contentHash && !locator && data?.attributes?.status === 'CURATED GATEWAY'
+                  ? 'CURATED CATALOG'
+                  : 'VERIFIED PROVENANCE'}
               </span>
             </div>
 
@@ -996,7 +1001,9 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
               </div>
             ) : (
               <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                Authoritative record persisted in PostgreSQL / PostGIS operational store.
+                {!locator && data?.attributes?.status === 'CURATED GATEWAY'
+                  ? 'Curated maritime port reference entry rendered in client catalog.'
+                  : 'Authoritative record persisted in PostgreSQL / PostGIS operational store.'}
               </div>
             )}
           </div>

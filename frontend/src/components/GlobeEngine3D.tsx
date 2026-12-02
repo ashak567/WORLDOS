@@ -177,7 +177,7 @@ const GLOBAL_SEAPORTS: GlobalSeaport[] = [
   { id: 'PORT-GIB', name: 'Strait of Gibraltar Marine Hub', code: 'GIJBS', city: 'Gibraltar', country: 'Gibraltar', latitude: 36.14, longitude: -5.35, teu: '3.0M TEU' },
   { id: 'PORT-CPT', name: 'Port of Cape Town', code: 'ZACPT', city: 'Cape Town', country: 'South Africa', latitude: -33.91, longitude: 18.44, teu: '1.2M TEU' },
   { id: 'PORT-BOM', name: 'Jawaharlal Nehru Port (JNPT)', code: 'INBOM', city: 'Mumbai', country: 'India', latitude: 18.95, longitude: 72.95, teu: '5.6M TEU' },
-  { id: 'PORT-SYD', name: 'Port Botany / Sydney', code: 'AUBNE', city: 'Sydney', country: 'Australia', latitude: -33.97, longitude: 151.21, teu: '2.8M TEU' },
+  { id: 'PORT-SYD', name: 'Port Botany / Sydney', code: 'AUSYD', city: 'Sydney', country: 'Australia', latitude: -33.97, longitude: 151.21, teu: '2.8M TEU' },
   { id: 'PORT-ALG', name: 'Port of Algeciras', code: 'ESALG', city: 'Algeciras', country: 'Spain', latitude: 36.13, longitude: -5.43, teu: '4.8M TEU' },
   { id: 'PORT-PIR', name: 'Port of Piraeus', code: 'GRPIR', city: 'Athens', country: 'Greece', latitude: 37.94, longitude: 23.63, teu: '5.3M TEU' },
   { id: 'PORT-TPP', name: 'Port of Tanjung Pelepas', code: 'MYTPP', city: 'Johor', country: 'Malaysia', latitude: 1.36, longitude: 103.55, teu: '10.5M TEU' },
@@ -389,6 +389,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
         // Hide wind streaks, oversized aircraft icons, satellite tracks, borders, and map labels from windshield
         if (satelliteBillboardsRef.current) satelliteBillboardsRef.current.show = false;
         if (satelliteTracksSourceRef.current) satelliteTracksSourceRef.current.show = false;
+        if (seaportsSourceRef.current) seaportsSourceRef.current.show = false;
         if (aircraftBillboardsRef.current) aircraftBillboardsRef.current.show = false;
         if (cameraBillboardsRef.current) cameraBillboardsRef.current.show = false;
         if (windPolylinesRef.current) windPolylinesRef.current.show = false;
@@ -502,6 +503,10 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
         }
         if (satelliteBillboardsRef.current) satelliteBillboardsRef.current.show = true;
         if (satelliteTracksSourceRef.current) satelliteTracksSourceRef.current.show = true;
+        if (seaportsSourceRef.current) {
+          const maritimeOn = layers.find((l) => l.id === 'maritime-vessels')?.enabled ?? false;
+          seaportsSourceRef.current.show = maritimeOn;
+        }
         if (aircraftBillboardsRef.current) aircraftBillboardsRef.current.show = true;
         if (cameraBillboardsRef.current) cameraBillboardsRef.current.show = true;
         if (windPolylinesRef.current) windPolylinesRef.current.show = windEnabled;
@@ -525,6 +530,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   const lastRainQueryTimeRef = useRef<number>(0);
   const googleTilesetRef = useRef<Cesium3DTileset | null>(null);
   const userNavSourceRef = useRef<CustomDataSource | null>(null);
+  const seaportsSourceRef = useRef<CustomDataSource | null>(null);
   const isCameraLockedToNavRef = useRef<boolean>(false);
   const onUserPannedCameraRef = useRef(onUserPannedCamera);
   useEffect(() => {
@@ -994,6 +1000,11 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     viewer.dataSources.add(userNavDs);
     userNavSourceRef.current = userNavDs;
 
+    // Persistent data source for Global Deep-Water Seaports (isolated from entities.removeAll)
+    const seaportsDs = new CustomDataSource('global-seaports');
+    viewer.dataSources.add(seaportsDs);
+    seaportsSourceRef.current = seaportsDs;
+
     // User interaction tracking for realistic Earth rotation when idle
     let isInteracting = false;
     let lastInteractionTime = Date.now();
@@ -1276,6 +1287,10 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       if (userNavSourceRef.current) {
         viewer.dataSources.remove(userNavSourceRef.current, true);
         userNavSourceRef.current = null;
+      }
+      if (seaportsSourceRef.current) {
+        viewer.dataSources.remove(seaportsSourceRef.current, true);
+        seaportsSourceRef.current = null;
       }
       viewer.destroy();
     };
@@ -1674,19 +1689,38 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       aircraftKinematicsRef.current = [];
     }
 
-    // 2. Maritime Vessels: Water-clamped at altitude 0 with Heading Rotation
-    if (layerMap.get('maritime-vessels') && vessels.length > 0) {
+    // 2. Maritime Vessels: Surface-clamped with North-aligned Heading Rotation
+    const maritimeEnabled = Boolean(layerMap.get('maritime-vessels'));
+    if (maritimeEnabled && vessels.length > 0) {
       for (const v of vessels) {
+        if (!Number.isFinite(v.longitude) || !Number.isFinite(v.latitude)) continue;
         const position = Cartesian3.fromDegrees(v.longitude, v.latitude, 0);
-        const heading = v.attributes?.heading_degrees ?? v.attributes?.cog_degrees ?? 0;
+        const heading =
+          v.attributes?.heading_degrees ??
+          v.attributes?.heading ??
+          v.attributes?.cog_degrees ??
+          v.attributes?.cog ??
+          0;
+        const lonRad = CesiumMath.toRadians(v.longitude);
+        const latRad = CesiumMath.toRadians(v.latitude);
+        const localNorth = new Cartesian3(
+          -Math.sin(latRad) * Math.cos(lonRad),
+          -Math.sin(latRad) * Math.sin(lonRad),
+          Math.cos(latRad),
+        );
         const ent = viewer.entities.add({
           position,
           billboard: {
             image: VESSEL_ICON_CYAN,
+            alignedAxis: localNorth,
             rotation: CesiumMath.toRadians(360 - heading),
             width: 22,
             height: 22,
+            verticalOrigin: VerticalOrigin.CENTER,
+            heightReference: HeightReference.CLAMP_TO_GROUND,
             scaleByDistance: new NearFarScalar(1.5e2, 1.2, 1.0e7, 0.5),
+            distanceDisplayCondition: new DistanceDisplayCondition(0.0, 2.5e7),
+            disableDepthTestDistance: 50_000,
           },
         });
         (ent as any)._worldosType = 'vessel';
@@ -1694,45 +1728,60 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       }
     }
 
-    // 2.2 Global Marine Deep-Water Seaports & Gateways
-    if (layerMap.get('maritime-vessels')) {
-      for (const port of GLOBAL_SEAPORTS) {
-        const position = Cartesian3.fromDegrees(port.longitude, port.latitude, 0);
-        const ent = viewer.entities.add({
-          position,
-          billboard: {
-            image: PORT_ICON_TEAL,
-            width: 24,
-            height: 24,
-            scaleByDistance: new NearFarScalar(1.5e2, 1.2, 8.0e6, 0.4),
-            distanceDisplayCondition: new DistanceDisplayCondition(100.0, 1.2e7),
-          },
-          label: {
-            text: `⚓ ${port.name}`,
-            font: '10px "JetBrains Mono", sans-serif',
-            fillColor: Color.fromCssColorString('#14b8a6'),
-            outlineColor: Color.BLACK,
-            outlineWidth: 2,
-            style: LabelStyle.FILL_AND_OUTLINE,
-            verticalOrigin: VerticalOrigin.BOTTOM,
-            pixelOffset: new Cartesian2(0, -16),
-            distanceDisplayCondition: new DistanceDisplayCondition(100.0, 3.5e6),
-          },
-        });
-        (ent as any)._worldosType = 'place';
-        (ent as any)._worldosData = {
-          entity_id: port.id,
-          canonical_name: port.name,
-          category: 'seaport',
-          latitude: port.latitude,
-          longitude: port.longitude,
-          attributes: {
-            country: port.country,
-            city: port.city,
-            code: port.code,
-            annual_teu: port.teu,
-          },
-        };
+    // 2.2 Global Marine Deep-Water Seaports & Gateways (Persistent CustomDataSource avoids pan/poll flicker)
+    const seaportsDs = seaportsSourceRef.current;
+    if (seaportsDs) {
+      seaportsDs.show = maritimeEnabled && !cockpitAircraftRef.current;
+      if (maritimeEnabled && seaportsDs.entities.values.length === 0) {
+        for (const port of GLOBAL_SEAPORTS) {
+          const position = Cartesian3.fromDegrees(port.longitude, port.latitude, 0);
+          const ent = seaportsDs.entities.add({
+            id: port.id,
+            position,
+            billboard: {
+              image: PORT_ICON_TEAL,
+              width: 24,
+              height: 24,
+              verticalOrigin: VerticalOrigin.BOTTOM,
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+              scaleByDistance: new NearFarScalar(5.0e2, 1.15, 2.0e7, 0.45),
+              distanceDisplayCondition: new DistanceDisplayCondition(0.0, 3.0e7),
+              disableDepthTestDistance: 50_000,
+            },
+            label: {
+              text: `⚓ ${port.name}`,
+              font: '10px "JetBrains Mono", sans-serif',
+              fillColor: Color.fromCssColorString('#14b8a6'),
+              outlineColor: Color.BLACK,
+              outlineWidth: 2,
+              style: LabelStyle.FILL_AND_OUTLINE,
+              verticalOrigin: VerticalOrigin.BOTTOM,
+              heightReference: HeightReference.CLAMP_TO_GROUND,
+              pixelOffset: new Cartesian2(0, -28),
+              distanceDisplayCondition: new DistanceDisplayCondition(0.0, 5.0e6),
+              disableDepthTestDistance: 50_000,
+            },
+          });
+          (ent as any)._worldosType = 'infrastructure';
+          (ent as any)._worldosData = {
+            entity_id: port.id,
+            canonical_name: port.name,
+            category: 'seaport',
+            truth_class: 'OBSERVED',
+            source_name: 'WORLDOS Curated Maritime Port Catalog',
+            latitude: port.latitude,
+            longitude: port.longitude,
+            attributes: {
+              node_id: port.id,
+              node_type: 'Seaport',
+              country: port.country,
+              city: port.city,
+              primary_code: port.code,
+              annual_teu: port.teu,
+              status: 'CURATED GATEWAY',
+            },
+          };
+        }
       }
     }
 
