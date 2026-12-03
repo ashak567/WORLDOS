@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { LayerCategory, LayerDefinition, LayerId } from '../types/layers';
-import { LiveContextResponse } from '../api';
+import { LiveContextResponse, SatelliteFilterSpec } from '../api';
 import { ChevronLeft, ChevronRight, Layers, Search, Filter } from 'lucide-react';
 
 interface LayerDockProps {
@@ -10,6 +10,8 @@ interface LayerDockProps {
   onToggleLayer: (id: LayerId) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  satelliteFilter?: SatelliteFilterSpec | null;
+  onSelectSatellitePreset?: (preset: { country?: string; purpose?: string; label?: string } | null) => void;
 }
 
 const CATEGORY_TITLES: Record<LayerCategory, string> = {
@@ -29,6 +31,8 @@ export const LayerDock: React.FC<LayerDockProps> = ({
   onToggleLayer,
   isCollapsed,
   onToggleCollapse,
+  satelliteFilter = null,
+  onSelectSatellitePreset,
 }) => {
   const [filterQuery, setFilterQuery] = useState('');
 
@@ -246,17 +250,80 @@ export const LayerDock: React.FC<LayerDockProps> = ({
                     </div>
                   )}
                   {layer.id === 'space-satellites' && layer.enabled && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '2px 14px 6px', fontSize: '9px' }}>
-                      <span style={{ color: '#00e5ff', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#00e5ff', display: 'inline-block' }} /> LEO (&lt;2k km)
-                      </span>
-                      <span style={{ color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#fbbf24', display: 'inline-block' }} /> MEO (GPS)
-                      </span>
-                      <span style={{ color: '#10b981', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} /> GEO (36k km)
-                      </span>
-                    </div>
+                    <>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '2px 14px 4px', fontSize: '9px' }}>
+                        <span style={{ color: '#00e5ff', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#00e5ff', display: 'inline-block' }} /> LEO (&lt;2k km)
+                        </span>
+                        <span style={{ color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#fbbf24', display: 'inline-block' }} /> MEO (GPS)
+                        </span>
+                        <span style={{ color: '#10b981', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} /> GEO (36k km)
+                        </span>
+                      </div>
+                      {onSelectSatellitePreset && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '2px 14px 6px' }}>
+                          {[
+                            { key: 'all', title: 'All', spec: null },
+                            { key: 'ind', title: 'India (ISRO)', spec: { country: 'India', label: 'India (ISRO)' } },
+                            { key: 'tv', title: 'TV / DTH', spec: { purpose: 'entertainment', label: 'TV & Entertainment' } },
+                            { key: 'nav', title: 'NavIC / GNSS', spec: { purpose: 'navigation', label: 'Navigation' } },
+                          ].map((chip) => {
+                            const isActive =
+                              chip.spec === null
+                                ? !satelliteFilter
+                                : Boolean(
+                                    satelliteFilter &&
+                                      (chip.spec.country
+                                        ? satelliteFilter.country?.toLowerCase() === chip.spec.country.toLowerCase()
+                                        : satelliteFilter.purpose?.toLowerCase() === chip.spec.purpose?.toLowerCase())
+                                  );
+                            return (
+                              <button
+                                key={chip.key}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectSatellitePreset(chip.spec);
+                                }}
+                                style={{
+                                  fontSize: '9px',
+                                  padding: '2px 6px',
+                                  borderRadius: '3px',
+                                  cursor: 'pointer',
+                                  border: isActive ? '1px solid #06b6d4' : '1px solid rgba(148,163,184,0.28)',
+                                  background: isActive ? 'rgba(6, 182, 212, 0.22)' : 'rgba(15, 23, 42, 0.65)',
+                                  color: isActive ? '#67e8f9' : 'var(--text-secondary)',
+                                }}
+                              >
+                                {chip.title}
+                              </button>
+                            );
+                          })}
+                          {satelliteFilter?.label && !['India (ISRO)', 'TV & Entertainment', 'Navigation'].includes(satelliteFilter.label) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectSatellitePreset(null);
+                              }}
+                              style={{
+                                fontSize: '9px',
+                                padding: '2px 6px',
+                                borderRadius: '3px',
+                                cursor: 'pointer',
+                                border: '1px solid #f59e0b',
+                                background: 'rgba(245, 158, 11, 0.18)',
+                                color: '#fcd34d',
+                              }}
+                            >
+                              {satelliteFilter.label} ×
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                   {layer.feedStatus && (
                     <div style={{ fontSize: '9px', padding: '2px 14px 4px', color: layer.feedStatus === 'fresh' ? '#34d399' : layer.feedStatus === 'unavailable' ? '#f87171' : '#fbbf24' }}>

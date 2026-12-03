@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BoundingBox,
   GeometryFeature,
@@ -10,6 +10,7 @@ import {
   AircraftState,
   VesselState,
   SatelliteState,
+  SatelliteFilterSpec,
   CameraEntity,
   ThermalAnomalyEvent,
   InfrastructureNode,
@@ -24,6 +25,7 @@ import {
   fetchAircraftTrack,
   fetchMaritimeVessels,
   fetchSatellites,
+  fetchSatelliteSearch,
   fetchSatelliteGroundTrack,
   fetchCameras,
   fetchThermalEvents,
@@ -156,6 +158,7 @@ export default function App() {
   const [navigationDestination, setNavigationDestination] = useState<string>('Tokyo');
   const [selectedPlace, setSelectedPlace] = useState<PlaceItem | null>(null);
   const [discoveredPlaces, setDiscoveredPlaces] = useState<PlaceItem[]>([]);
+  const [satelliteFilter, setSatelliteFilter] = useState<SatelliteFilterSpec | null>(null);
   const [searchHUD, setSearchHUD] = useState<{ active: boolean; platform: string; query: string }>({
     active: false,
     platform: 'reddit',
@@ -278,6 +281,71 @@ export default function App() {
     return () => clearInterval(interval);
   }, [aircraft, vessels]);
 
+  const visibleSatellites = useMemo(() => {
+    if (!satelliteFilter) return satellites;
+    if (satelliteFilter.matchedNoradIds) {
+      const idSet = new Set(satelliteFilter.matchedNoradIds.map(String));
+      return satellites.filter((s) => idSet.has(String(s.attributes?.norad_id)));
+    }
+    const cNorm = satelliteFilter.country?.trim().toLowerCase();
+    const pNorm = satelliteFilter.purpose?.trim().toLowerCase();
+    const qNorm = satelliteFilter.q?.trim().toLowerCase();
+    return satellites.filter((s) => {
+      const attr = s.attributes;
+      if (cNorm) {
+        const matchC =
+          attr?.country?.toLowerCase().includes(cNorm) ||
+          attr?.country_code?.toLowerCase() === cNorm ||
+          (cNorm === 'india' && attr?.country_code === 'IND') ||
+          attr?.operator?.toLowerCase().includes(cNorm);
+        if (!matchC) return false;
+      }
+      if (pNorm) {
+        const hay = `${attr?.category || ''} ${attr?.mission_purpose || ''} ${(attr?.tags || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(pNorm)) return false;
+      }
+      if (qNorm) {
+        const hay = `${s.canonical_name} ${attr?.norad_id || ''} ${attr?.mission_purpose || ''} ${attr?.country || ''}`.toLowerCase();
+        if (!hay.includes(qNorm)) return false;
+      }
+      return true;
+    });
+  }, [satellites, satelliteFilter]);
+
+  const applySatelliteFilterPreset = useCallback(
+    async (preset: { country?: string; purpose?: string; q?: string; orbit_tier?: string; label?: string } | null) => {
+      if (!preset) {
+        setSatelliteFilter(null);
+        return;
+      }
+      setLayers((prev) => prev.map((l) => (l.id === 'space-satellites' ? { ...l, enabled: true } : l)));
+      setSatelliteFilter({ ...preset });
+      try {
+        const res = await fetchSatelliteSearch({
+          country: preset.country,
+          purpose: preset.purpose,
+          q: preset.q,
+          orbit_tier: preset.orbit_tier,
+          limit: 200,
+        });
+        if (res.satellites.length > 0) {
+          setSatellites((prev) => {
+            const seen = new Set(prev.map((x) => String(x.attributes?.norad_id || x.entity_id)));
+            const extras = res.satellites.filter((x) => !seen.has(String(x.attributes?.norad_id || x.entity_id)));
+            return extras.length ? [...prev, ...extras] : prev;
+          });
+        }
+        setSatelliteFilter({
+          ...preset,
+          matchedNoradIds: res.satellites.map((s) => String(s.attributes?.norad_id)),
+        });
+      } catch {
+        // Fallback attribute filter remains active if search endpoint is unreachable
+      }
+    },
+    []
+  );
+
   // Update real-time counts on all layers
   useEffect(() => {
     setLayers((prev) =>
@@ -288,7 +356,7 @@ export default function App() {
         if (l.id === 'population-observations') return { ...l, count: observations.length };
         if (l.id === 'aircraft-states') return { ...l, count: aircraft.length };
         if (l.id === 'maritime-vessels') return { ...l, count: vessels.length };
-        if (l.id === 'space-satellites') return { ...l, count: satellites.length };
+        if (l.id === 'space-satellites') return { ...l, count: visibleSatellites.length };
         if (l.id === 'surveillance-cameras') return { ...l, count: cameras.length };
         if (l.id === 'thermal-fires') return { ...l, count: thermalEvents.length };
         return l;
@@ -302,7 +370,7 @@ export default function App() {
     alerts,
     aircraft,
     vessels,
-    satellites,
+    visibleSatellites,
     cameras,
     thermalEvents,
   ]);
@@ -510,8 +578,14 @@ export default function App() {
         const found = aircraft.find((a) => a.id?.toLowerCase() === q || a.attributes?.callsign?.toLowerCase() === q || a.attributes?.icao24?.toLowerCase() === q || a.canonical_name?.toLowerCase().includes(q));
         if (found) matchedItem = { type: 'aircraft', data: found };
       } else if (action.entity_type === 'satellite') {
+        setLayers((prev) => prev.map((l) => (l.id === 'space-satellites' ? { ...l, enabled: true } : l)));
         const found = satellites.find((s) => String(s.attributes?.norad_id) === q || s.id?.toLowerCase() === q || s.canonical_name?.toLowerCase().includes(q));
-        if (found) matchedItem = { type: 'satellite', data: found };
+        if (found) {
+          matchedItem = { type: 'satellite', data: found };
+        } else if (action.satellite_data) {
+          setSatellites((prev) => [...prev, action.satellite_data!]);
+          matchedItem = { type: 'satellite', data: action.satellite_data };
+        }
       } else if (action.entity_type === 'vessel') {
         const found = vessels.find((v) => v.id?.toLowerCase() === q || String(v.attributes?.mmsi) === q || v.canonical_name?.toLowerCase().includes(q));
         if (found) matchedItem = { type: 'vessel', data: found };
@@ -548,6 +622,27 @@ export default function App() {
       if (action.center) {
         setTargetLocation({ center: action.center, zoom: 15 });
       }
+    } else if (action.type === 'filter_satellites') {
+      if (action.clear) {
+        setSatelliteFilter(null);
+        return;
+      }
+      setLayers((prev) => prev.map((l) => (l.id === 'space-satellites' ? { ...l, enabled: true } : l)));
+      if (action.matched_satellites && action.matched_satellites.length > 0) {
+        setSatellites((prev) => {
+          const seen = new Set(prev.map((x) => String(x.attributes?.norad_id || x.entity_id)));
+          const extras = action.matched_satellites!.filter((x) => !seen.has(String(x.attributes?.norad_id || x.entity_id)));
+          return extras.length ? [...prev, ...extras] : prev;
+        });
+      }
+      setSatelliteFilter({
+        q: action.q,
+        country: action.country,
+        purpose: action.purpose,
+        orbit_tier: action.orbit_tier,
+        label: action.label,
+        matchedNoradIds: action.matched_norad_ids,
+      });
     }
   }, [aircraft, satellites, vessels, cameras, naturalEvents, handleSelectItem]);
 
@@ -695,7 +790,7 @@ export default function App() {
           onToggleDock={() => setIsDockCollapsed((prev) => !prev)}
           aircraftCount={aircraft.length}
           vesselCount={vessels.length}
-          satelliteCount={satellites.length}
+          satelliteCount={visibleSatellites.length}
           cameraCount={cameras.length}
           fireCount={thermalEvents.length}
           infraCount={infrastructure.length}
@@ -716,7 +811,7 @@ export default function App() {
           alerts={alerts}
           aircraft={aircraft}
           vessels={vessels}
-          satellites={satellites}
+          satellites={visibleSatellites}
           cameras={cameras}
           thermalEvents={thermalEvents}
           infrastructure={infrastructure}
@@ -764,6 +859,8 @@ export default function App() {
           onToggleLayer={handleToggleLayer}
           isCollapsed={isDockCollapsed}
           onToggleCollapse={() => setIsDockCollapsed((prev) => !prev)}
+          satelliteFilter={satelliteFilter}
+          onSelectSatellitePreset={(spec) => void applySatelliteFilterPreset(spec)}
         />
       )}
 
@@ -865,6 +962,12 @@ export default function App() {
         onJumpToRegion={(coords, zoom) => setTargetLocation({ center: coords, zoom })}
         cameras={cameras}
         onSelectCamera={handleJumpToCamera}
+        satellites={satellites}
+        onSelectSatellite={(sat) => {
+          setLayers((prev) => prev.map((l) => (l.id === 'space-satellites' ? { ...l, enabled: true } : l)));
+          handleSelectItem({ type: 'satellite', data: sat });
+        }}
+        onFilterSatellites={(spec) => void applySatelliteFilterPreset(spec)}
       />
 
       {/* Data Source Health & Freshness Modal */}

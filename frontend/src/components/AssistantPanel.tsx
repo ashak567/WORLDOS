@@ -30,7 +30,9 @@ import {
   fetchAirports,
   fetchDiscoveredPlaces,
   fetchIntelligenceSearch,
+  fetchSatelliteSearch,
   IntelligenceSearchResponse,
+  SatelliteSearchResponse,
   TravelPlanResponse,
 } from '../api';
 
@@ -326,6 +328,98 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
     [onSearchStatusChange, recordToolExecution]
   );
 
+  const runSatelliteLookup = useCallback(
+    async (opts: {
+      q?: string;
+      country?: string;
+      purpose?: string;
+      orbit_tier?: string;
+      focusFirst?: boolean;
+      filterGlobe?: boolean;
+      clearFilter?: boolean;
+      postToChat?: boolean;
+    }): Promise<SatelliteSearchResponse | null> => {
+      if (opts.clearFilter) {
+        onActionRef.current({ type: 'filter_satellites', clear: true });
+        if (opts.postToChat) {
+          setMessages((prev) => [
+            ...prev.slice(-29),
+            { role: 'ai', message: 'Cleared satellite filter — showing all tracked orbital assets on the globe.' },
+          ]);
+        }
+        return null;
+      }
+
+      const label = [opts.country, opts.purpose, opts.q].filter(Boolean).join(' · ') || 'Satellites';
+      setMessage(`Querying orbital catalog for "${label}"...`);
+      const res = await fetchSatelliteSearch({
+        q: opts.q,
+        country: opts.country,
+        purpose: opts.purpose,
+        orbit_tier: opts.orbit_tier,
+        limit: 150,
+      });
+
+      recordToolExecution('search_satellites', label, 'WORLDOS / CelesTrak SATCAT', []);
+
+      if (opts.filterGlobe && res.satellites.length > 0) {
+        onActionRef.current({
+          type: 'filter_satellites',
+          q: opts.q,
+          country: opts.country,
+          purpose: opts.purpose,
+          orbit_tier: opts.orbit_tier,
+          label,
+          matched_norad_ids: res.satellites.map((s) => String(s.attributes?.norad_id)),
+          matched_satellites: res.satellites,
+        });
+      }
+
+      if (opts.focusFirst && res.satellites.length > 0) {
+        const top = res.satellites[0];
+        onActionRef.current({
+          type: 'select_entity',
+          entity_type: 'satellite',
+          id: String(top.attributes?.norad_id || top.entity_id),
+          name: top.canonical_name,
+          coordinates: [top.longitude, top.latitude],
+          satellite_data: top,
+        });
+      }
+
+      if (opts.postToChat) {
+        if (res.satellites.length === 0) {
+          setMessages((prev) => [
+            ...prev.slice(-29),
+            {
+              role: 'ai',
+              message: `No active catalog satellites matched "${label}". Switching to live web search for details...`,
+            },
+          ]);
+        } else {
+          const preview = res.satellites
+            .slice(0, 5)
+            .map((s) => {
+              const a = s.attributes;
+              const countryTxt = a.country || a.country_code || 'Unknown';
+              const opTxt = a.operator ? ` (${a.operator})` : '';
+              const purposeTxt = a.mission_purpose || a.category || 'Active Payload';
+              return `• ${s.canonical_name} — ${countryTxt}${opTxt} · ${purposeTxt} [${a.altitude_km?.toFixed(0) ?? '?'} km]`;
+            })
+            .join('\n');
+          const prefix =
+            opts.focusFirst
+              ? `Focused ${res.satellites[0].canonical_name} on the 3D globe (${res.count} match${res.count === 1 ? '' : 'es'}):`
+              : `Found ${res.count} satellite${res.count === 1 ? '' : 's'} matching "${label}"${opts.filterGlobe ? ' (filtered on globe)' : ''}:`;
+          setMessages((prev) => [...prev.slice(-29), { role: 'ai', message: `${prefix}\n${preview}` }]);
+          setMessage(`Matched ${res.count} satellites (${label}).`);
+        }
+      }
+      return res;
+    },
+    [recordToolExecution]
+  );
+
   const fetchPlanForDestination = useCallback(async (destName: string) => {
     setLoadingPlan(true);
     setMessage(`Retrieving live internet travel intelligence for ${destName}...`);
@@ -381,6 +475,78 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
     // to prevent duplicated searches, double fly-tos, and unintended panel switches.
     if (item.role === 'user' && conversationRef.current?.status !== 'connected') {
       const lower = item.message.toLowerCase();
+
+      // Check satellite intelligence / selection / country & purpose filter queries first
+      const mentionsSatelliteDomain =
+        /\b(satellites?|orbits?|isro|gsat|insat|cartosat|astrosat|irnss|navic|oceansat|resourcesat|scatsat|hysis|risat|saral|srmsat|eos-\d+|nvs-\d+|cms-\d+|nisar|directv|echostar|astra|eutelsat|intelsat|hotbird|hot bird|norad|dth)\b/i.test(
+          item.message
+        );
+      if (mentionsSatelliteDomain) {
+        onActionRef.current({ type: 'set_layer_visibility', layer_id: 'space-satellites', visible: true });
+
+        if (/\b(all|clear|reset|show all)\b/i.test(lower) && /\bsatellites?\b/i.test(lower)) {
+          void runSatelliteLookup({ clearFilter: true, postToChat: true });
+          return;
+        }
+
+        const noradMatch = item.message.match(/\b(?:norad\s*(?:id|cat|#|:)?\s*)?(\d{4,6})\b/i);
+        const countryDetected = /\b(india|indian|isro)\b/i.test(lower)
+          ? 'India'
+          : /\b(china|chinese)\b/i.test(lower)
+          ? 'China'
+          : /\b(russia|russian)\b/i.test(lower)
+          ? 'Russia'
+          : /\b(japan|japanese|jaxa)\b/i.test(lower)
+          ? 'Japan'
+          : /\b(usa|america|american|united states)\b/i.test(lower)
+          ? 'United States'
+          : /\b(uk|british|united kingdom)\b/i.test(lower)
+          ? 'United Kingdom'
+          : /\b(europe|european|esa)\b/i.test(lower)
+          ? 'ESA'
+          : undefined;
+
+        const purposeDetected = /\b(entertainment|tv|television|dth|broadcast|cinema|media|tata\s*play|dish)\b/i.test(lower)
+          ? 'entertainment'
+          : /\b(weather|cyclone|meteorolog|climate)\b/i.test(lower)
+          ? 'weather'
+          : /\b(navigation|navic|irnss|gps|gnss)\b/i.test(lower)
+          ? 'navigation'
+          : /\b(earth\s*observation|imaging|mapping|cartography|radar|sar|ocean|agriculture)\b/i.test(lower)
+          ? 'earth observation'
+          : /\b(communication|telecom|broadband|internet)\b/i.test(lower)
+          ? 'communications'
+          : undefined;
+
+        // Extract specific named satellite query (if any) when user asks about or wants to hover/click one
+        const specificMatch = item.message.match(
+          /\b(ISS(?:\s*\(ZARYA\))?|CSS(?:\s*\(TIANHE\))?|HST|HUBBLE|LANDSAT\s*\d*|SENTINEL[-\s]*\w+|TERRA|AQUA|CARTOSAT[-\s]*\w+|IRS-P\d+|ASTROSAT|HYSIS|OCEANSAT[-\s]*\w+|RESOURCESAT[-\s]*\w+|SCATSAT\s*\d*|SARAL|SRMSAT|GSAT[-\s]*\w+|INSAT[-\s]*\w+|IRNSS[-\s]*\w+|NVS[-\s]*\w+|CMS[-\s]*\w+|EOS[-\s]*\w+|RISAT[-\s]*\w+|EMISAT|NISAR|XPOSAT|DIRECTV[-\s]*\w+|ASTRA\s*\w+|EUTELSAT[-\s]*\w+|INTELSAT[-\s]*\w+|SES[-\s]*\d+|HOT\s*BIRD\s*\w*|THAICOM\s*\d*|ASIASAT\s*\d*)\b/i
+        );
+        const qVal = noradMatch?.[1] || specificMatch?.[1]?.trim() || undefined;
+        const wantsFocus =
+          Boolean(qVal) || /\b(select|click|hover|focus|find|track|locate|fly\s*to|zoom\s*to)\b/i.test(lower);
+        const isGroupFilter = !qVal && Boolean(countryDetected || purposeDetected);
+
+        if (qVal || countryDetected || purposeDetected) {
+          void runSatelliteLookup({
+            q: qVal,
+            country: qVal ? undefined : countryDetected,
+            purpose: qVal ? undefined : purposeDetected,
+            focusFirst: wantsFocus && Boolean(qVal),
+            filterGlobe: isGroupFilter || !wantsFocus,
+            postToChat: true,
+          })
+            .then((res) => {
+              if (!res || res.satellites.length === 0) {
+                void runLiveWebSearch(item.message.trim(), 'auto', 5).catch(() => {});
+              }
+            })
+            .catch(() => {
+              void runLiveWebSearch(item.message.trim(), 'auto', 5).catch(() => {});
+            });
+          return;
+        }
+      }
 
       // Check if user is asking for a travel plan or recommendations
       const isAskingTravel =
@@ -465,7 +631,7 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
         void runLiveWebSearch(item.message.trim(), 'auto', 5).catch(() => {});
       }
     }
-  }, [fetchPlanForDestination, runLiveWebSearch]);
+  }, [fetchPlanForDestination, runLiveWebSearch, runSatelliteLookup]);
 
   const conversation = useConversation({
     onMessage: ({ message: text, role, source }) => {
@@ -856,6 +1022,66 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
           });
         } catch (err) {
           return JSON.stringify({ error: err instanceof Error ? err.message : 'Itinerary creation failed' });
+        }
+      },
+      search_satellites: async (args: {
+        query?: string;
+        country?: string;
+        purpose?: string;
+        orbit_tier?: string;
+        focus_first?: boolean;
+        filter_globe?: boolean;
+        clear_filter?: boolean;
+      }) => {
+        try {
+          if (args?.clear_filter) {
+            await runSatelliteLookup({ clearFilter: true });
+            return JSON.stringify({
+              success: true,
+              message: 'Cleared active satellite filter on the globe; showing all satellites.',
+            });
+          }
+          const res = await runSatelliteLookup({
+            q: args?.query?.trim() || undefined,
+            country: args?.country?.trim() || undefined,
+            purpose: args?.purpose?.trim() || undefined,
+            orbit_tier: args?.orbit_tier?.trim() || undefined,
+            focusFirst: Boolean(args?.focus_first),
+            filterGlobe: args?.filter_globe !== false,
+          });
+          if (!res || res.satellites.length === 0) {
+            return JSON.stringify({
+              success: false,
+              count: 0,
+              message: 'No satellites matched those filters in the active catalog.',
+            });
+          }
+          return JSON.stringify({
+            success: true,
+            count: res.count,
+            total_catalog: res.total_catalog,
+            filtered_on_globe: args?.filter_globe !== false,
+            focused_first: Boolean(args?.focus_first),
+            satellites: res.satellites.slice(0, 15).map((s) => ({
+              norad_id: s.attributes.norad_id,
+              name: s.canonical_name,
+              country: s.attributes.country || s.attributes.country_code || 'Unknown',
+              country_code: s.attributes.country_code,
+              operator: s.attributes.operator,
+              category: s.attributes.category,
+              mission_purpose: s.attributes.mission_purpose,
+              ops_status: s.attributes.ops_status,
+              launch_date: s.attributes.launch_date,
+              altitude_km: s.attributes.altitude_km,
+              latitude: s.latitude,
+              longitude: s.longitude,
+            })),
+          });
+        } catch (err) {
+          return JSON.stringify({
+            success: false,
+            error: err instanceof Error ? err.message : 'Satellite search failed',
+          });
         }
       },
       search_live_web: async (args: { query: string; platform?: string; limit?: number }) => {

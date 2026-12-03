@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { Command } from 'cmdk';
 import { LayerDefinition, LayerId } from '../types/layers';
-import { CameraEntity } from '../api';
-import { Globe, Map, Layers, Activity, Compass, ShieldAlert, Sparkles, X, Video, Camera, MapPin, Navigation } from 'lucide-react';
+import { CameraEntity, SatelliteState } from '../api';
+import { Globe, Map, Layers, Activity, Compass, ShieldAlert, Sparkles, X, Video, Camera, MapPin, Navigation, Satellite } from 'lucide-react';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -17,6 +17,9 @@ interface CommandPaletteProps {
   onJumpToRegion?: (coords: [number, number], zoom: number) => void;
   cameras?: CameraEntity[];
   onSelectCamera?: (camera: CameraEntity) => void;
+  satellites?: SatelliteState[];
+  onSelectSatellite?: (sat: SatelliteState) => void;
+  onFilterSatellites?: (preset: { country?: string; purpose?: string; label?: string } | null) => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
@@ -32,6 +35,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onJumpToRegion,
   cameras = [],
   onSelectCamera,
+  satellites = [],
+  onSelectSatellite,
+  onFilterSatellites,
 }) => {
   // Global shortcut Ctrl+K / Cmd+K listener
   useEffect(() => {
@@ -206,6 +212,68 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             )}
 
             {/* Operational Diagnostics & Interface */}
+            <Command.Group heading="SPACE & SATELLITE INTELLIGENCE">
+              {onFilterSatellites && (
+                <>
+                  <Command.Item
+                    className="command-item"
+                    onSelect={() => runAction(() => onFilterSatellites({ country: 'India', label: 'India (ISRO)' }))}
+                  >
+                    <div className="command-item-left">
+                      <Satellite size={14} color="var(--cy)" />
+                      <span>Filter Globe: Indian Satellites (ISRO / NSIL / NavIC)</span>
+                    </div>
+                    <span className="command-shortcut">IND</span>
+                  </Command.Item>
+                  <Command.Item
+                    className="command-item"
+                    onSelect={() => runAction(() => onFilterSatellites({ purpose: 'entertainment', label: 'TV & Entertainment' }))}
+                  >
+                    <div className="command-item-left">
+                      <Satellite size={14} color="var(--grn)" />
+                      <span>Filter Globe: TV, DTH &amp; Entertainment Satellites</span>
+                    </div>
+                    <span className="command-shortcut">DTH / TV</span>
+                  </Command.Item>
+                  <Command.Item
+                    className="command-item"
+                    onSelect={() => runAction(() => onFilterSatellites(null))}
+                  >
+                    <div className="command-item-left">
+                      <Satellite size={14} color="var(--text-muted)" />
+                      <span>Reset Satellite Filter (Show All Satellites)</span>
+                    </div>
+                    <span className="command-shortcut">ALL</span>
+                  </Command.Item>
+                </>
+              )}
+              {onSelectSatellite &&
+                satellites
+                  .filter(
+                    (s) =>
+                      s.attributes?.country_code === 'IND' ||
+                      ['25544', '20580', '48274', '44804', '40930', '45026', '52903', '43286'].includes(
+                        String(s.attributes?.norad_id)
+                      )
+                  )
+                  .slice(0, 12)
+                  .map((sat) => (
+                    <Command.Item
+                      key={sat.entity_id}
+                      className="command-item"
+                      onSelect={() => runAction(() => onSelectSatellite(sat))}
+                    >
+                      <div className="command-item-left">
+                        <Satellite size={14} color="#ff1744" />
+                        <span>{sat.canonical_name}</span>
+                      </div>
+                      <span className="command-shortcut" style={{ color: 'var(--text-muted)' }}>
+                        {sat.attributes?.country || sat.attributes?.country_code || ''} · {sat.attributes?.category || 'Payload'}
+                      </span>
+                    </Command.Item>
+                  ))}
+            </Command.Group>
+
             <Command.Group heading="OPERATIONAL DIAGNOSTICS & SYSTEM">
               <Command.Item
                 className="command-item"

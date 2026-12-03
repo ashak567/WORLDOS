@@ -482,12 +482,31 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
       { label: 'ORBIT PERIOD', value: Number.isFinite(attr.period_min) ? `${attr.period_min}m` : 'N/A', color: '#10b981' },
     ];
 
+    const orbitTier =
+      Number.isFinite(attr.altitude_km)
+        ? attr.altitude_km < 2000
+          ? 'LEO (< 2,000 km)'
+          : attr.altitude_km < 30000
+          ? 'MEO (2,000–30,000 km)'
+          : 'GEO (>= 30,000 km)'
+        : undefined;
+    const countryLabel = attr.country
+      ? attr.country_code && attr.country.toUpperCase() !== attr.country_code.toUpperCase()
+        ? `${attr.country} (${attr.country_code})`
+        : attr.country
+      : attr.country_code || undefined;
+
     properties = {
+      'Owner Country': countryLabel,
+      'Operating Agency': attr.operator || undefined,
+      'Mission Class': attr.category || undefined,
+      'Mission / Purpose': attr.mission_purpose || undefined,
+      'Operational Status': attr.ops_status || undefined,
+      'Orbit Regime': orbitTier,
       'NORAD Catalog ID': attr.norad_id || undefined,
       'COSPAR Designator': attr.designator || undefined,
-      'Mission Class': attr.category || undefined,
-      'Operating Agency': attr.operator || undefined,
       'Launch Date': attr.launch_date || undefined,
+      'Launch Site': attr.launch_site || undefined,
       'Sub-Satellite Position': `[${data.latitude?.toFixed(4)}°, ${data.longitude?.toFixed(4)}°]`,
       'Orbital Altitude': Number.isFinite(attr.altitude_km) ? `${attr.altitude_km.toFixed(1)} km` : undefined,
       'Orbital Velocity': Number.isFinite(attr.velocity_kms) ? `${attr.velocity_kms.toFixed(2)} km/s` : undefined,

@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 NAMESPACE_WORLDOS = UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 CELESTRAK_ACTIVE_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=ACTIVE&FORMAT=JSON"
+CELESTRAK_SATCAT_URL = "https://celestrak.org/satcat/records.php?GROUP=active&FORMAT=JSON"
 CELESTRAK_CACHE_SECONDS = 6 * 60 * 60
 CELESTRAK_RETRY_SECONDS = 15 * 60
 CELESTRAK_MAX_RESPONSE_BYTES = 25_000_000
@@ -46,6 +47,104 @@ _catalog_retrieved_at: datetime | None = None
 _catalog_status = "fresh"
 _catalog_retry_after: datetime | None = None
 _catalog_last_error: str | None = None
+_satcat_lock = threading.Lock()
+_satcat_map: dict[str, tuple[str, str, str, str]] | None = None
+_satcat_retrieved_at: datetime | None = None
+_satcat_retry_after: datetime | None = None
+
+OWNER_COUNTRY_MAP: dict[str, tuple[str, str]] = {
+    "IND": ("India", "ISRO / Indian Commercial"),
+    "US": ("United States", "NASA / NOAA / USSF / US Commercial"),
+    "PRC": ("China", "CNSA / CMSA / Chinese Commercial"),
+    "CIS": ("Russia", "Roscosmos / Russian Aerospace"),
+    "UK": ("United Kingdom", "UK Space Agency / Commercial"),
+    "ESA": ("European Space Agency", "ESA"),
+    "EU": ("European Union", "EU / EUSPA"),
+    "EUTE": ("Europe (Multinational)", "Eutelsat"),
+    "EUME": ("Europe (Multinational)", "EUMETSAT"),
+    "ITSO": ("International", "Intelsat"),
+    "SES": ("Luxembourg", "SES S.A."),
+    "O3B": ("Luxembourg", "SES / O3b Networks"),
+    "JPN": ("Japan", "JAXA / Japanese Commercial"),
+    "FR": ("France", "CNES / French Commercial"),
+    "GER": ("Germany", "DLR / German Commercial"),
+    "IT": ("Italy", "ASI / Italian Commercial"),
+    "CA": ("Canada", "CSA / Telesat"),
+    "SKOR": ("South Korea", "KARI / KT Sat"),
+    "AUS": ("Australia", "Australian Space Agency"),
+    "BRAZ": ("Brazil", "AEB / Embratel"),
+    "UAE": ("United Arab Emirates", "MBRSC / Yahsat"),
+    "ISRA": ("Israel", "ISA / Spacecom"),
+    "SPN": ("Spain", "CDTI / Hispasat"),
+    "TURK": ("Turkey", "TUA / Turksat"),
+    "SAUD": ("Saudi Arabia", "SSA / Arabsat"),
+    "ARAB": ("Arab League", "Arabsat"),
+    "SING": ("Singapore", "OSTIn / ST Engineering"),
+    "NOR": ("Norway", "Norwegian Space Agency / Space Norway"),
+    "POL": ("Poland", "POLSA"),
+    "GREC": ("Greece", "Hellas Sat"),
+    "ROC": ("Taiwan", "TASA"),
+    "FIN": ("Finland", "ICEYE / Finnish Space"),
+    "POR": ("Portugal", "Portuguese Space Agency"),
+    "ARGN": ("Argentina", "CONAE / ARSAT"),
+    "GLOB": ("International", "Globalstar"),
+    "ORB": ("United States", "Orbcomm"),
+    "IM": ("United Kingdom", "Inmarsat / Viasat"),
+    "INDO": ("Indonesia", "BRIN / Telkom Indonesia"),
+    "THAI": ("Thailand", "GISTDA / Thaicom"),
+    "MALA": ("Malaysia", "MYSA / Measat"),
+    "EGYP": ("Egypt", "EgSA / Nilesat"),
+    "MEX": ("Mexico", "AEM / Mexsat"),
+    "LUXE": ("Luxembourg", "Luxembourg Space"),
+    "CHLE": ("Chile", "Chilean Air Force"),
+    "NIG": ("Nigeria", "NASRDA"),
+    "SAFR": ("South Africa", "SANSA"),
+    "PAKI": ("Pakistan", "SUPARCO"),
+    "BGD": ("Bangladesh", "BTRC / BSCL"),
+    "ISS": ("International", "NASA / Roscosmos / ESA / JAXA / CSA"),
+    "NATO": ("NATO", "NATO Allied Command"),
+}
+
+OPS_STATUS_MAP: dict[str, str] = {
+    "+": "Operational",
+    "P": "Partially Operational",
+    "B": "Backup / Standby",
+    "S": "Spare",
+    "X": "Extended Mission",
+    "-": "Non-Operational",
+    "D": "Decayed",
+    "?": "Unknown",
+}
+
+COUNTRY_QUERY_ALIASES: dict[str, str] = {
+    "india": "IND",
+    "indian": "IND",
+    "isro": "IND",
+    "ind": "IND",
+    "usa": "US",
+    "us": "US",
+    "america": "US",
+    "united states": "US",
+    "china": "PRC",
+    "prc": "PRC",
+    "russia": "CIS",
+    "cis": "CIS",
+    "uk": "UK",
+    "britain": "UK",
+    "united kingdom": "UK",
+    "japan": "JPN",
+    "jpn": "JPN",
+    "france": "FR",
+    "germany": "GER",
+    "europe": "ESA",
+    "esa": "ESA",
+    "canada": "CA",
+    "korea": "SKOR",
+    "south korea": "SKOR",
+    "australia": "AUS",
+    "uae": "UAE",
+    "brazil": "BRAZ",
+}
 
 
 def stable_id(kind: str, *parts: str) -> UUID:
@@ -77,6 +176,12 @@ class SatelliteRecord:
     elements_retrieved_at: datetime | None = None
     feed_status: str = "sample"
     raw_payload: dict[str, Any] = field(default_factory=dict)
+    country_code: str = ""
+    country: str = ""
+    mission_purpose: str = ""
+    ops_status: str = ""
+    launch_site: str = ""
+    tags: tuple[str, ...] = ()
 
 
 def generate_orbital_ground_track(
@@ -336,6 +441,11 @@ def load_authoritative_satellites(now: datetime | None = None) -> list[Satellite
                 elements_epoch=epoch,
                 elements_retrieved_at=epoch,
                 feed_status="authoritative",
+                country_code="ISS" if "ISS" in item["name"] else ("PRC" if "CSS" in item["name"] else ("ESA" if "SENTINEL" in item["name"] else "US")),
+                country="International" if "ISS" in item["name"] else ("China" if "CSS" in item["name"] else ("European Space Agency" if "SENTINEL" in item["name"] else "United States")),
+                mission_purpose=f"{item['category']} operated by {item['operator']}",
+                ops_status="Operational",
+                tags=(item["category"].lower(), item["operator"].lower()),
             )
         )
     return records
@@ -370,6 +480,12 @@ def satellite_to_world_bundle(record: SatelliteRecord, retrieved_at: datetime) -
             "category": record.category,
             "operator": record.operator,
             "launch_date": record.launch_date,
+            "country_code": record.country_code,
+            "country": record.country,
+            "mission_purpose": record.mission_purpose,
+            "ops_status": record.ops_status,
+            "launch_site": record.launch_site,
+            "tags": list(record.tags),
             "apogee_km": record.apogee_km,
             "perigee_km": record.perigee_km,
             "inclination_deg": record.inclination_deg,
@@ -487,6 +603,9 @@ def satellite_to_world_bundle(record: SatelliteRecord, retrieved_at: datetime) -
             "derivation_class": "DERIVED",
             "operator": record.operator,
             "category": record.category,
+            "country_code": record.country_code,
+            "country": record.country,
+            "mission_purpose": record.mission_purpose,
             "elements_epoch": record.elements_epoch.isoformat() if record.elements_epoch else None,
             "elements_retrieved_at": record.elements_retrieved_at.isoformat() if record.elements_retrieved_at else None,
             "element_set_status": record.feed_status,
@@ -552,7 +671,7 @@ def _teme_to_geodetic(position_km: tuple[float, float, float], julian_date: floa
 
 
 def load_bundled_catalog() -> list[dict[str, Any]]:
-    """Load pre-packaged active satellite catalog containing 1,100+ active satellite OMMs."""
+    """Load pre-packaged active satellite catalog containing active satellite OMMs."""
     base_dir = os.path.dirname(os.path.dirname(__file__))
     candidates = [
         os.path.join(base_dir, "data", "active_satellites.json"),
@@ -570,6 +689,363 @@ def load_bundled_catalog() -> list[dict[str, Any]]:
     return []
 
 
+def load_bundled_satcat_metadata() -> dict[str, tuple[str, str, str, str]]:
+    """Load bundled compact CelesTrak SATCAT ownership/launch/status metadata map."""
+    base_dir = os.path.dirname(os.path.dirname(__file__))
+    candidates = [
+        os.path.join(base_dir, "data", "satcat_metadata.json"),
+        os.path.join(os.path.dirname(base_dir), "data", "satcat_metadata.json"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    parsed: dict[str, tuple[str, str, str, str]] = {}
+                    for norad_id, vals in raw.items():
+                        if isinstance(vals, list) and len(vals) >= 4:
+                            parsed[str(norad_id)] = (
+                                str(vals[0] or "").strip(),
+                                str(vals[1] or "").strip(),
+                                str(vals[2] or "").strip(),
+                                str(vals[3] or "").strip(),
+                            )
+                    if parsed:
+                        return parsed
+            except Exception as exc:
+                logger.warning("Could not load bundled SATCAT metadata from %s: %s", path, exc)
+    return {}
+
+
+def get_satcat_metadata_map() -> dict[str, tuple[str, str, str, str]]:
+    """Return cached SATCAT map seeded instantaneously from bundled snapshot."""
+    global _satcat_map
+    with _satcat_lock:
+        if _satcat_map is None:
+            _satcat_map = load_bundled_satcat_metadata()
+        return _satcat_map
+
+
+def refresh_satcat_metadata_cache(now: datetime | None = None) -> int:
+    """Refresh SATCAT ownership metadata from CelesTrak at most once every 6 hours."""
+    global _satcat_map, _satcat_retrieved_at, _satcat_retry_after
+    calc_now = now or datetime.now(UTC)
+    with _satcat_lock:
+        if (
+            _satcat_map is not None
+            and _satcat_retrieved_at is not None
+            and (calc_now - _satcat_retrieved_at).total_seconds() < CELESTRAK_CACHE_SECONDS
+        ):
+            return len(_satcat_map)
+        if _satcat_retry_after is not None and calc_now < _satcat_retry_after:
+            return len(_satcat_map or {})
+
+    request = Request(
+        CELESTRAK_SATCAT_URL,
+        headers={"Accept": "application/json", "User-Agent": "WORLDOS/0.1 satellite metadata"},
+    )
+    try:
+        with urlopen(request, timeout=30) as response:  # nosec B310: fixed HTTPS provider URL
+            raw = response.read(CELESTRAK_MAX_RESPONSE_BYTES + 1)
+        if len(raw) > CELESTRAK_MAX_RESPONSE_BYTES:
+            raise SatelliteFeedError("CelesTrak SATCAT catalog exceeded the 25 MB response limit")
+        rows = json.loads(raw.decode("utf-8"))
+        if not isinstance(rows, list):
+            raise SatelliteFeedError("CelesTrak SATCAT returned unexpected payload")
+        merged = dict(load_bundled_satcat_metadata())
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            norad_id = str(row.get("NORAD_CAT_ID") or "").strip()
+            if not norad_id:
+                continue
+            merged[norad_id] = (
+                str(row.get("OWNER") or "").strip(),
+                str(row.get("LAUNCH_DATE") or "").strip(),
+                str(row.get("OPS_STATUS_CODE") or "").strip(),
+                str(row.get("LAUNCH_SITE") or "").strip(),
+            )
+        with _satcat_lock:
+            _satcat_map = merged
+            _satcat_retrieved_at = calc_now
+            _satcat_retry_after = None
+            return len(_satcat_map)
+    except Exception as exc:
+        with _satcat_lock:
+            _satcat_retry_after = calc_now + timedelta(seconds=CELESTRAK_RETRY_SECONDS)
+            if _satcat_map is None:
+                _satcat_map = load_bundled_satcat_metadata()
+        logger.warning("Could not refresh CelesTrak SATCAT metadata (%s); using cached metadata", exc)
+        return len(_satcat_map or {})
+
+
+def classify_satellite_metadata(
+    name: str,
+    owner_code: str,
+    alt_km: float,
+    inclination_deg: float,
+    object_type: str = "",
+    ops_code: str = "",
+) -> dict[str, Any]:
+    """Deterministically infer country, agency/operator, mission category, and purpose."""
+    name_up = (name or "").strip().upper()
+    code_up = (owner_code or "").strip().upper()
+
+    if not code_up and name_up.startswith((
+        "GSAT-", "INSAT-", "IRNSS-", "NVS-", "CMS-0", "CARTOSAT", "RESOURCESAT",
+        "OCEANSAT", "SCATSAT", "HYSIS", "SARAL", "ASTROSAT", "XPOSAT", "ADITYA-",
+        "CHANDRAYAAN", "EMISAT", "EOS-0", "EOS-4", "EOS-6", "RISAT-", "IRS-P", "SRMSAT",
+        "JUGNU", "YOUTHSAT", "PISAT", "KALPANA",
+    )):
+        code_up = "IND"
+
+    country, default_operator = OWNER_COUNTRY_MAP.get(
+        code_up, (code_up or "Unknown", code_up or "Unattributed Operator")
+    )
+    ops_status = OPS_STATUS_MAP.get((ops_code or "").strip().upper(), (ops_code or "").strip() or "Active")
+
+    category = "Active Payload"
+    operator = default_operator
+    purpose = ""
+    tags: list[str] = []
+    if code_up:
+        tags.append(code_up.lower())
+    if country and country != "Unknown":
+        tags.append(country.lower())
+
+    def set_meta(cat: str, op: str, purp: str, extra_tags: list[str]) -> None:
+        nonlocal category, operator, purpose
+        category = cat
+        operator = op
+        purpose = purp
+        tags.extend(extra_tags)
+
+    if code_up == "IND" or name_up.startswith((
+        "GSAT-", "INSAT-", "IRNSS-", "NVS-", "CMS-", "CARTOSAT", "RESOURCESAT",
+        "OCEANSAT", "SCATSAT", "HYSIS", "SARAL", "ASTROSAT", "XPOSAT", "EMISAT",
+        "RISAT", "EOS-", "IRS-", "SRMSAT", "CHANDRAYAAN", "ADITYA", "FIREFLY", "FFLY",
+    )):
+        if name_up in {"GSAT-30", "CMS-02 (GSAT-24)", "GSAT-24", "GSAT-10", "GSAT-15", "GSAT-8"} or name_up.startswith(("GSAT-30", "CMS-02", "GSAT-24", "GSAT-10", "GSAT-15", "GSAT-8")):
+            set_meta(
+                "TV & Entertainment / Comms",
+                "ISRO / NSIL",
+                "Direct-to-Home (DTH) satellite television, entertainment broadcast & VSAT communications across India",
+                ["india", "isro", "entertainment", "tv", "dth", "broadcast", "communications", "geo"],
+            )
+        elif name_up.startswith(("GSAT-7", "CMS-03")):
+            set_meta(
+                "Defence Communications",
+                "ISRO / Indian Defence Forces",
+                "Encrypted strategic maritime and aerospace communications for India",
+                ["india", "isro", "defense", "communications", "geo"],
+            )
+        elif name_up.startswith(("GSAT-", "CMS-")):
+            set_meta(
+                "Communications & Broadcast",
+                "ISRO / NSIL",
+                "High-throughput C/Ku/Ka-band telecommunications, television relay & broadband connectivity",
+                ["india", "isro", "communications", "tv", "broadcast", "broadband", "geo"],
+            )
+        elif name_up.startswith(("INSAT-3D", "SCATSAT", "KALPANA", "METSAT")):
+            set_meta(
+                "Weather & Meteorology",
+                "ISRO / India Meteorological Department",
+                "Weather forecasting, cyclone tracking, atmospheric sounding & storm warning over the Indian Ocean",
+                ["india", "isro", "weather", "meteorology", "cyclone"],
+            )
+        elif name_up.startswith("INSAT-"):
+            set_meta(
+                "Communications & Weather",
+                "ISRO",
+                "Multi-purpose telecommunications, TV broadcasting & meteorological observation over India",
+                ["india", "isro", "communications", "tv", "broadcast", "weather", "geo"],
+            )
+        elif name_up.startswith(("IRNSS-", "NVS-")):
+            set_meta(
+                "Navigation (NavIC)",
+                "ISRO",
+                "NavIC regional satellite navigation, positioning and precise timing across India and neighboring regions",
+                ["india", "isro", "navigation", "navic", "gnss", "positioning"],
+            )
+        elif "CARTOSAT" in name_up or name_up.startswith(("TSAT-", "DRISHTI")):
+            set_meta(
+                "Earth Observation",
+                "ISRO" if "CARTOSAT" in name_up else "Indian Commercial / TASL",
+                "High-resolution optical Earth imaging, urban planning, cartography & infrastructure mapping",
+                ["india", "isro", "earth observation", "imaging", "mapping"],
+            )
+        elif name_up.startswith("HYSIS") or name_up.startswith(("FIREFLY", "FFLY")):
+            set_meta(
+                "Earth Observation (Hyperspectral)",
+                "ISRO" if "HYSIS" in name_up else "Pixxel (India)",
+                "Hyperspectral Earth imaging for agriculture, forestry, environmental & mineral mapping",
+                ["india", "earth observation", "hyperspectral", "imaging"],
+            )
+        elif "OCEANSAT" in name_up or "EOS-6" in name_up or name_up.startswith("SARAL"):
+            set_meta(
+                "Ocean & Climate Observation",
+                "ISRO / CNES" if name_up.startswith("SARAL") else "ISRO",
+                "Ocean color, sea-surface temperature, wind vectors & coastal fishery monitoring",
+                ["india", "isro", "ocean", "earth observation", "climate"],
+            )
+        elif "RESOURCESAT" in name_up or "EOS-08" in name_up or "GISAT" in name_up or "EOS-05" in name_up:
+            set_meta(
+                "Earth Observation",
+                "ISRO",
+                "Multispectral land, crop, water-resource & disaster monitoring across India",
+                ["india", "isro", "earth observation", "agriculture", "imaging"],
+            )
+        elif "RISAT" in name_up or name_up.startswith("EOS-4") or name_up == "NISAR":
+            set_meta(
+                "Radar Earth Observation",
+                "NASA / ISRO" if name_up == "NISAR" else "ISRO",
+                "All-weather, day-and-night Synthetic Aperture Radar (SAR) imaging for agriculture, floods & defense",
+                ["india", "isro", "radar", "sar", "earth observation"],
+            )
+        elif name_up == "EMISAT":
+            set_meta(
+                "Electronic Intelligence",
+                "ISRO / DRDO",
+                "Electromagnetic spectrum measurement & electronic intelligence reconnaissance",
+                ["india", "isro", "drdo", "elint", "defense"],
+            )
+        elif name_up in {"ASTROSAT", "XPOSAT"} or name_up.startswith(("CHANDRAYAAN", "ADITYA")):
+            set_meta(
+                "Space Science",
+                "ISRO",
+                "Space astronomy, X-ray astrophysics, solar observation or lunar exploration",
+                ["india", "isro", "science", "astronomy"],
+            )
+        else:
+            set_meta(
+                "Space Science / Tech Demo",
+                "ISRO / Indian Academic & NewSpace",
+                "Indian orbital technology demonstration, university research, or Earth-monitoring payload",
+                ["india", "isro", "science", "technology"],
+            )
+
+    elif name_up.startswith(("DIRECTV", "DISH", "ECHOSTAR", "ASTRA ", "HOT BIRD", "HOTBIRD", "NILESAT", "HISPASAT", "BSAT")):
+        op = (
+            "DirecTV" if name_up.startswith("DIRECTV")
+            else "Dish Network / EchoStar" if name_up.startswith(("DISH", "ECHOSTAR"))
+            else "SES (Astra)" if name_up.startswith("ASTRA ")
+            else "Eutelsat (Hotbird)" if name_up.startswith(("HOT BIRD", "HOTBIRD"))
+            else "Nilesat" if name_up.startswith("NILESAT")
+            else "Hispasat" if name_up.startswith("HISPASAT")
+            else "B-SAT"
+        )
+        set_meta(
+            "TV & Entertainment",
+            op,
+            "Direct-to-Home (DTH) satellite television, UHD entertainment channels & media broadcasting",
+            ["entertainment", "tv", "dth", "broadcast", "media", "geo"],
+        )
+
+    elif name_up.startswith(("INTELSAT", "EUTELSAT", "SES-", "GALAXY ", "THAICOM", "MEASAT", "TURKSAT", "ASIASAT", "APSTAR", "CHINASAT", "JCSAT", "YAMAL", "BADR", "ARABSAT", "TELSTAR", "AMC-", "NSS-")):
+        set_meta(
+            "TV & Entertainment / Comms",
+            default_operator,
+            "Television & cable video distribution, sports/media feeds & global satellite telecommunications",
+            ["entertainment", "tv", "broadcast", "communications", "geo"],
+        )
+
+    elif name_up.startswith(("STARLINK", "ONEWEB", "KUIPER", "O3B", "IRIDIUM", "GLOBALSTAR", "ORBCOMM")):
+        op = (
+            "SpaceX" if name_up.startswith("STARLINK")
+            else "Eutelsat OneWeb" if name_up.startswith("ONEWEB")
+            else "Amazon Project Kuiper" if name_up.startswith("KUIPER")
+            else "Iridium" if name_up.startswith("IRIDIUM")
+            else default_operator
+        )
+        set_meta(
+            "Broadband & Mobile Comms",
+            op,
+            "Global broadband internet, maritime/aviation connectivity, or mobile satellite communications",
+            ["broadband", "internet", "communications", "constellation"],
+        )
+
+    elif name_up.startswith(("GPS ", "NAVSTAR", "GLONASS", "COSMOS ", "GALILEO", "GSAT0", "BEIDOU", "QZS-", "MICHIBIKI")):
+        if name_up.startswith(("GSAT0", "GALILEO")):
+            country, default_operator = "European Union", "ESA / EUSPA (Galileo)"
+        set_meta(
+            "Navigation (GNSS)",
+            default_operator,
+            "Global navigation, positioning and precision atomic-clock timing signal constellation",
+            ["navigation", "gnss", "gps", "positioning"],
+        )
+
+    elif name_up.startswith(("NOAA", "GOES", "METEOSAT", "MSG-", "MTG-", "METOP", "HIMAWARI", "FENGYUN", "FY-", "SUOMI", "JPSS")):
+        set_meta(
+            "Weather & Meteorology",
+            default_operator,
+            "Operational weather imaging, storm monitoring, and atmospheric climate radiometry",
+            ["weather", "meteorology", "climate"],
+        )
+
+    elif name_up.startswith(("ISS", "POISK", "NAUKA", "CSS ", "SZ-", "PROGRESS", "SOYUZ", "CREW DRAGON")):
+        set_meta(
+            "Space Station",
+            default_operator,
+            "Crewed orbital space station module, resupply spacecraft, or microgravity laboratory",
+            ["space station", "crewed", "leo"],
+        )
+    elif name_up in {"HST", "JWST", "CHANDRA", "FERMI", "SWIFT", "TESS", "EUCLID", "GAIA"}:
+        set_meta(
+            "Space Science",
+            default_operator,
+            "Deep-space astrophysics telescope & cosmic science observatory",
+            ["science", "astronomy", "telescope"],
+        )
+    elif name_up.startswith(("SENTINEL", "LANDSAT", "TERRA", "AQUA", "AURA", "SPOT ", "PLEIADES", "WORLDVIEW", "SKYSAT", "FLOCK", "ICEYE")):
+        set_meta(
+            "Earth Observation",
+            default_operator,
+            "Multispectral or radar Earth observation, climate research & geospatial mapping",
+            ["earth observation", "imaging", "mapping"],
+        )
+    else:
+        obj_up = (object_type or "").strip().upper()
+        if "R/B" in obj_up or "DEB" in obj_up or "DEB" in name_up or "R/B" in name_up:
+            set_meta(
+                "Rocket Body / Debris",
+                default_operator,
+                "Spent upper stage or tracked orbital debris monitored for space traffic safety",
+                ["debris", "tracking"],
+            )
+        elif alt_km >= 30_000.0 and inclination_deg < 15.0:
+            set_meta(
+                "Communications / GEO",
+                default_operator,
+                "Geostationary communications, broadcast, or meteorological payload (orbit-inferred)",
+                ["communications", "geo", "broadcast"],
+            )
+        elif alt_km >= 2_000.0:
+            set_meta(
+                "MEO Orbital Payload",
+                default_operator,
+                "Medium Earth Orbit navigation or relay spacecraft (orbit-inferred)",
+                ["meo", "navigation"],
+            )
+        else:
+            set_meta(
+                "Active LEO Payload",
+                default_operator,
+                f"Active Low Earth Orbit satellite operated by {country} ({alt_km:.0f} km altitude)",
+                ["leo", "payload"],
+            )
+
+    return {
+        "country_code": code_up,
+        "country": country,
+        "category": category,
+        "operator": operator,
+        "mission_purpose": purpose,
+        "ops_status": ops_status,
+        "tags": tuple(dict.fromkeys(tags)),
+    }
+
+
 def get_active_catalog_cache() -> tuple[list[dict[str, Any]], datetime, str] | None:
     """Return currently cached active satellite catalog payload, retrieval timestamp, and status."""
     with _catalog_lock:
@@ -581,6 +1057,7 @@ def get_active_catalog_cache() -> tuple[list[dict[str, Any]], datetime, str] | N
 def _get_active_catalog(
     now: datetime,
     fallback_catalog: tuple[list[dict[str, Any]], datetime] | None = None,
+    allow_network: bool = True,
 ) -> tuple[list[dict[str, Any]], datetime, str]:
     """Fetch CelesTrak OMM JSON at most once per six hours; retain cache on outages."""
     global _catalog_payload, _catalog_retrieved_at, _catalog_status, _catalog_retry_after, _catalog_last_error
@@ -593,7 +1070,7 @@ def _get_active_catalog(
         ):
             return _catalog_payload, _catalog_retrieved_at, _catalog_status
 
-        if _catalog_retry_after is not None and now < _catalog_retry_after:
+        if not allow_network or (_catalog_retry_after is not None and now < _catalog_retry_after):
             if _catalog_payload is not None and _catalog_retrieved_at is not None:
                 return _catalog_payload, _catalog_retrieved_at, "stale"
             if fallback_catalog is not None:
@@ -613,7 +1090,7 @@ def _get_active_catalog(
             headers={"Accept": "application/json", "User-Agent": "WORLDOS/0.1 satellite catalog"},
         )
         try:
-            with urlopen(request, timeout=45) as response:  # nosec B310: fixed HTTPS provider URL
+            with urlopen(request, timeout=12) as response:  # nosec B310: fixed HTTPS provider URL
                 raw = response.read(CELESTRAK_MAX_RESPONSE_BYTES + 1)
             if len(raw) > CELESTRAK_MAX_RESPONSE_BYTES:
                 raise SatelliteFeedError("CelesTrak active catalog exceeded the 25 MB response limit")
@@ -657,17 +1134,22 @@ def fetch_current_satellites(
     now: datetime | None = None,
     limit: int = 20_000,
     fallback_catalog: tuple[list[dict[str, Any]], datetime] | None = None,
+    allow_network: bool = True,
 ) -> list[SatelliteRecord]:
     """Fetch the active CelesTrak catalog and propagate every supported OMM record."""
     calculated_at = now or datetime.now(UTC)
     try:
-        payload, retrieved_at, feed_status = _get_active_catalog(calculated_at, fallback_catalog)
+        payload, retrieved_at, feed_status = _get_active_catalog(
+            calculated_at, fallback_catalog, allow_network=allow_network
+        )
     except SatelliteFeedError as exc:
         logger.warning("CelesTrak upstream and persistent cache unavailable; using authoritative satellites: %s", exc)
         return load_authoritative_satellites(calculated_at)
     jd, fr = _julian_date(calculated_at)
     result: list[SatelliteRecord] = []
     failed = 0
+
+    satcat_map = get_satcat_metadata_map()
 
     for item in payload:
         if len(result) >= limit:
@@ -693,14 +1175,24 @@ def fetch_current_satellites(
             apogee_km = semi_major_km * (1.0 + eccentricity) - WGS84_EQUATORIAL_RADIUS_KM
             element_epoch = datetime.fromisoformat(str(item["EPOCH"]).replace("Z", "+00:00"))
             norad_id = str(item.get("NORAD_CAT_ID") or satrec.satnum_str)
+            name = str(item.get("OBJECT_NAME") or f"NORAD {norad_id}")
+            owner_code, launch_date, ops_code, launch_site = satcat_map.get(norad_id, ("", "", "", ""))
+            meta = classify_satellite_metadata(
+                name=name,
+                owner_code=owner_code,
+                alt_km=altitude_km,
+                inclination_deg=inclination,
+                object_type=str(item.get("OBJECT_TYPE") or ""),
+                ops_code=ops_code,
+            )
             result.append(
                 SatelliteRecord(
                     norad_id=norad_id,
-                    name=str(item.get("OBJECT_NAME") or f"NORAD {norad_id}"),
+                    name=name,
                     designator=str(item.get("OBJECT_ID") or "Unknown"),
-                    category=str(item.get("OBJECT_TYPE") or "Active satellite"),
-                    operator="",
-                    launch_date="",
+                    category=meta["category"],
+                    operator=meta["operator"],
+                    launch_date=launch_date,
                     apogee_km=round(apogee_km, 1),
                     perigee_km=round(perigee_km, 1),
                     inclination_deg=inclination,
@@ -717,6 +1209,12 @@ def fetch_current_satellites(
                     elements_retrieved_at=retrieved_at,
                     feed_status=feed_status,
                     raw_payload=item,
+                    country_code=meta["country_code"],
+                    country=meta["country"],
+                    mission_purpose=meta["mission_purpose"],
+                    ops_status=meta["ops_status"],
+                    launch_site=launch_site,
+                    tags=meta["tags"],
                 )
             )
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
@@ -820,6 +1318,12 @@ def satellite_to_api_state(record: SatelliteRecord) -> dict[str, Any]:
             "category": record.category,
             "operator": record.operator,
             "launch_date": record.launch_date,
+            "country_code": record.country_code,
+            "country": record.country,
+            "mission_purpose": record.mission_purpose,
+            "ops_status": record.ops_status,
+            "launch_site": record.launch_site,
+            "tags": list(record.tags),
             "altitude_km": record.current_alt_km,
             "velocity_kms": record.current_velocity_kms,
             "apogee_km": record.apogee_km,
@@ -837,3 +1341,95 @@ def satellite_to_api_state(record: SatelliteRecord) -> dict[str, Any]:
             "ground_track": record.ground_track,
         },
     }
+
+
+def filter_satellite_records(
+    records: list[SatelliteRecord],
+    *,
+    q: str | None = None,
+    country: str | None = None,
+    purpose: str | None = None,
+    orbit_tier: str | None = None,
+    limit: int | None = None,
+) -> list[SatelliteRecord]:
+    """Deterministically filter and rank satellite records by name, NORAD ID, country, mission, and orbit."""
+    q_norm = (q or "").strip().lower()
+    country_norm = (country or "").strip().lower()
+    purpose_norm = (purpose or "").strip().lower()
+    orbit_norm = (orbit_tier or "").strip().upper()
+    canonical_country_code = COUNTRY_QUERY_ALIASES.get(country_norm, "")
+
+    purpose_synonyms: tuple[str, ...] = ()
+    if purpose_norm:
+        if any(k in purpose_norm for k in ("entertain", "dth", "tv", "television", "media", "cinema", "broadcast")):
+            purpose_synonyms = ("entertainment", "tv", "dth", "broadcast", "media")
+        elif any(k in purpose_norm for k in ("weather", "meteor", "climate", "storm", "cyclone")):
+            purpose_synonyms = ("weather", "meteorology", "climate", "cyclone")
+        elif any(k in purpose_norm for k in ("nav", "gps", "navic", "irnss", "gnss", "position")):
+            purpose_synonyms = ("navigation", "navic", "gnss", "gps")
+        elif any(k in purpose_norm for k in ("earth", "imag", "map", "carto", "radar", "sar", "ocean", "agric")):
+            purpose_synonyms = ("earth observation", "imaging", "mapping", "radar", "ocean")
+        elif any(k in purpose_norm for k in ("comm", "internet", "broadband", "telecom")):
+            purpose_synonyms = ("communications", "broadband", "internet", "telecom")
+        elif any(k in purpose_norm for k in ("sci", "astro", "space station", "telescope", "lunar")):
+            purpose_synonyms = ("science", "astronomy", "space station", "telescope")
+        else:
+            purpose_synonyms = (purpose_norm,)
+
+    scored: list[tuple[int, SatelliteRecord]] = []
+    for rec in records:
+        if orbit_norm:
+            if orbit_norm == "LEO" and rec.current_alt_km >= 2000:
+                continue
+            if orbit_norm == "MEO" and not (2000 <= rec.current_alt_km < 30000):
+                continue
+            if orbit_norm == "GEO" and rec.current_alt_km < 30000:
+                continue
+
+        if country_norm:
+            c_lower = rec.country.lower()
+            code_lower = rec.country_code.lower()
+            op_lower = rec.operator.lower()
+            matched_country = (
+                (canonical_country_code and rec.country_code.upper() == canonical_country_code)
+                or country_norm in c_lower
+                or country_norm == code_lower
+                or country_norm in op_lower
+                or country_norm in rec.tags
+            )
+            if not matched_country:
+                continue
+
+        if purpose_norm:
+            haystack = f"{rec.category} {rec.mission_purpose} {rec.operator} {' '.join(rec.tags)}".lower()
+            if not any(syn in haystack for syn in purpose_synonyms):
+                continue
+
+        score = 1
+        if q_norm:
+            name_lower = rec.name.lower()
+            haystack = (
+                f"{rec.norad_id} {name_lower} {rec.designator.lower()} {rec.country.lower()} "
+                f"{rec.country_code.lower()} {rec.operator.lower()} {rec.category.lower()} "
+                f"{rec.mission_purpose.lower()} {' '.join(rec.tags)}"
+            )
+            if rec.norad_id == q_norm or name_lower == q_norm:
+                score = 100
+            elif name_lower.startswith(q_norm):
+                score = 80
+            elif q_norm in name_lower:
+                score = 60
+            elif q_norm in haystack:
+                score = 25
+            else:
+                continue
+
+        if "entertainment" in rec.tags or "tv" in rec.tags:
+            score += 5
+        if rec.country_code == "IND":
+            score += 2
+        scored.append((score, rec))
+
+    scored.sort(key=lambda pair: (-pair[0], pair[1].name))
+    matched = [pair[1] for pair in scored]
+    return matched[:limit] if limit is not None else matched

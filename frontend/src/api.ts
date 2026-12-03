@@ -108,6 +108,15 @@ export type AssistantMapContext = {
   [key: string]: unknown;
 };
 
+export type SatelliteFilterSpec = {
+  q?: string;
+  country?: string;
+  purpose?: string;
+  orbit_tier?: string;
+  label?: string;
+  matchedNoradIds?: string[];
+};
+
 export type AssistantAction =
   | {
       type: 'set_layer_visibility';
@@ -125,12 +134,24 @@ export type AssistantAction =
       id: string;
       name?: string;
       coordinates?: [number, number];
+      satellite_data?: SatelliteState;
     }
   | {
       type: 'discover_places';
       category?: PlaceCategory;
       query?: string;
       center?: [number, number];
+    }
+  | {
+      type: 'filter_satellites';
+      q?: string;
+      country?: string;
+      purpose?: string;
+      orbit_tier?: string;
+      label?: string;
+      clear?: boolean;
+      matched_norad_ids?: string[];
+      matched_satellites?: SatelliteState[];
     };
 
 export type PlaceCategory = 'stays' | 'food' | 'scenery' | 'nightlife';
@@ -291,6 +312,12 @@ export type SatelliteState = {
     category: string;
     operator: string;
     launch_date?: string;
+    country_code?: string;
+    country?: string;
+    mission_purpose?: string;
+    ops_status?: string;
+    launch_site?: string;
+    tags?: string[];
     altitude_km: number;
     velocity_kms: number;
     apogee_km: number;
@@ -1082,6 +1109,37 @@ export async function fetchSatelliteGroundTrack(noradId: string): Promise<[numbe
   if (!response.ok) throw new Error(`API returned ${response.status} fetching satellite ground track`);
   const payload: { points: [number, number][] } = await response.json();
   return payload.points;
+}
+
+export type SatelliteSearchResponse = {
+  count: number;
+  total_catalog: number;
+  filters: {
+    q?: string | null;
+    country?: string | null;
+    purpose?: string | null;
+    orbit_tier?: string | null;
+  };
+  satellites: SatelliteState[];
+};
+
+export async function fetchSatelliteSearch(params: {
+  q?: string;
+  country?: string;
+  purpose?: string;
+  orbit_tier?: string;
+  limit?: number;
+  signal?: AbortSignal;
+}): Promise<SatelliteSearchResponse> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.country) qs.set('country', params.country);
+  if (params.purpose) qs.set('purpose', params.purpose);
+  if (params.orbit_tier) qs.set('orbit_tier', params.orbit_tier);
+  qs.set('limit', String(params.limit ?? 100));
+  const response = await fetch(`${apiBase}/space/satellites/search?${qs.toString()}`, { signal: params.signal });
+  if (!response.ok) throw new Error(`API returned ${response.status} searching satellites`);
+  return response.json();
 }
 
 export function splitTrackAtAntimeridian(track: [number, number][]): [number, number][][] {

@@ -116,6 +116,7 @@ from .benchmarks import AnalyticalBenchmarkSuite
 from .constraints import ConstraintEngine, ConstraintViolationError
 from .export import export_observations
 from .ingestion.natural_earth import fetch_country_boundary
+from .ingestion.satellites import stable_id as satellite_stable_id
 from .ingestion.fires import fetch_live_firms_anomalies
 from .ingestion.flight_routes import resolve_flight_route
 from .ingestion.opensky import (
@@ -134,8 +135,10 @@ from .ingestion import (
     fetch_maritime_vessels,
     fetch_current_satellites,
     fetch_satellite_ground_track,
+    filter_satellite_records,
     get_active_catalog_cache,
     load_authoritative_satellites,
+    refresh_satcat_metadata_cache,
     fetch_gdacs_alerts,
     fetch_open_natural_events,
     fetch_recent_earthquakes,
@@ -503,6 +506,53 @@ def assistant_map_context(request: AssistantMapContextRequest) -> dict[str, Any]
 
     if request.travel_preferences:
         result["user_preferences"] = request.travel_preferences.model_dump(exclude_none=True)
+
+    # Enrich assistant context with compact orbital intelligence (selected satellite / viewport satellites)
+    try:
+        sat_records = _get_resolved_satellites(limit=5_000, allow_network=False)
+        selected_sat_summary = None
+        if request.selected_entity_id:
+            sel_str = str(request.selected_entity_id)
+            for rec in sat_records:
+                if str(satellite_stable_id("entity", "satellite", rec.norad_id)) == sel_str or rec.norad_id == sel_str:
+                    selected_sat_summary = {
+                        "name": rec.name,
+                        "norad_id": rec.norad_id,
+                        "country": rec.country,
+                        "country_code": rec.country_code,
+                        "operator": rec.operator,
+                        "category": rec.category,
+                        "mission_purpose": rec.mission_purpose,
+                        "ops_status": rec.ops_status,
+                        "launch_date": rec.launch_date,
+                        "altitude_km": rec.current_alt_km,
+                        "lat": rec.current_lat,
+                        "lon": rec.current_lon,
+                    }
+                    break
+        in_view = []
+        if bbox:
+            for rec in sat_records:
+                if bbox.min_longitude <= rec.current_lon <= bbox.max_longitude and bbox.min_latitude <= rec.current_lat <= bbox.max_latitude:
+                    in_view.append({
+                        "name": rec.name,
+                        "norad_id": rec.norad_id,
+                        "country": rec.country,
+                        "operator": rec.operator,
+                        "category": rec.category,
+                        "mission_purpose": rec.mission_purpose,
+                        "altitude_km": rec.current_alt_km,
+                    })
+                    if len(in_view) >= 12:
+                        break
+        result["space_intelligence"] = {
+            "total_tracked": len(sat_records),
+            "selected_satellite": selected_sat_summary,
+            "overhead_satellites": in_view,
+            "supported_queries": "Use search_satellites or select_entity with norad_id/name for Indian (ISRO/IND), TV/DTH entertainment, weather, Earth observation, or NavIC/GNSS satellites.",
+        }
+    except Exception as exc:
+        logger.warning("Could not enrich assistant map context with satellite intelligence: %s", exc)
 
     # Enrich assistant context with live internet travel intelligence
     if request.map_bounds:
@@ -1531,11 +1581,15 @@ def ingest_maritime_vessels() -> dict[str, Any]:
     return {"status": "completed", "records_fetched": len(records), "records_persisted": persisted}
 
 
-@app.get("/space/satellites")
-def list_satellites(limit: int = Query(default=20_000, ge=1, le=20_000)):
-    repo = WorldRepository()
+def _clean_text_param(val: str | None) -> str | None:
+    return val.strip() if isinstance(val, str) and val.strip() else None
+
+
+def _get_resolved_satellites(limit: int = 20_000, allow_network: bool = True):
+    repo: WorldRepository | None = None
     fallback_catalog = None
     try:
+        repo = WorldRepository()
         fallback_catalog = repo.get_satellite_catalog_cache()
     except Exception as exc:
         logger.warning("Could not load persisted satellite catalog cache: %s", exc)
@@ -1543,35 +1597,100 @@ def list_satellites(limit: int = Query(default=20_000, ge=1, le=20_000)):
         records = fetch_current_satellites(
             limit=_clean_param(limit, 20_000),
             fallback_catalog=fallback_catalog,
+            allow_network=allow_network,
         )
     except SatelliteFeedError as exc:
         logger.warning("CelesTrak unavailable and no DB cache: %s; serving authoritative satellites", exc)
         records = load_authoritative_satellites()
 
-    # Automatically persist the active catalog to database cache if fresh or if DB cache was empty
-    try:
-        active_cache = get_active_catalog_cache()
-        if active_cache:
-            full_payload, retrieved_at, _ = active_cache
-            if fallback_catalog is None or fallback_catalog[1] < retrieved_at:
-                repo.save_satellite_catalog_cache(full_payload, retrieved_at)
-    except Exception as exc:
-        logger.warning("Could not persist satellite catalog cache: %s", exc)
+    if repo is not None:
+        try:
+            active_cache = get_active_catalog_cache()
+            if active_cache:
+                full_payload, retrieved_at, _ = active_cache
+                if fallback_catalog is None or fallback_catalog[1] < retrieved_at:
+                    repo.save_satellite_catalog_cache(full_payload, retrieved_at)
+        except Exception as exc:
+            logger.warning("Could not persist satellite catalog cache: %s", exc)
+    return records
 
+
+@app.get("/space/satellites")
+def list_satellites(
+    limit: int = Query(default=20_000, ge=1, le=20_000),
+    q: str | None = Query(default=None),
+    country: str | None = Query(default=None),
+    purpose: str | None = Query(default=None),
+    orbit_tier: str | None = Query(default=None),
+):
+    clean_limit = _clean_param(limit, 20_000)
+    q_v = _clean_text_param(q)
+    country_v = _clean_text_param(country)
+    purpose_v = _clean_text_param(purpose)
+    orbit_v = _clean_text_param(orbit_tier)
+
+    records = _get_resolved_satellites(limit=20_000 if (q_v or country_v or purpose_v or orbit_v) else clean_limit)
+    if q_v or country_v or purpose_v or orbit_v:
+        records = filter_satellite_records(
+            records,
+            q=q_v,
+            country=country_v,
+            purpose=purpose_v,
+            orbit_tier=orbit_v,
+            limit=clean_limit,
+        )
     return [satellite_to_api_state(record) for record in records]
+
+
+@app.get("/space/satellites/search")
+def search_satellites_endpoint(
+    q: str | None = Query(default=None, description="Name, NORAD ID, COSPAR ID, or keyword"),
+    country: str | None = Query(default=None, description="Owner country or code (e.g. India, IND, US, China)"),
+    purpose: str | None = Query(default=None, description="Mission class/purpose (e.g. entertainment, tv, weather, navigation, earth observation)"),
+    orbit_tier: str | None = Query(default=None, description="LEO, MEO, or GEO"),
+    limit: int = Query(default=25, ge=1, le=200),
+) -> dict[str, Any]:
+    """Search active satellites by name, NORAD ID, owner country, mission purpose, or orbital regime."""
+    clean_limit = _clean_param(limit, 25)
+    q_v = _clean_text_param(q)
+    country_v = _clean_text_param(country)
+    purpose_v = _clean_text_param(purpose)
+    orbit_v = _clean_text_param(orbit_tier)
+
+    all_records = _get_resolved_satellites(limit=20_000)
+    matched = filter_satellite_records(
+        all_records,
+        q=q_v,
+        country=country_v,
+        purpose=purpose_v,
+        orbit_tier=orbit_v,
+        limit=clean_limit,
+    )
+    return {
+        "count": len(matched),
+        "total_catalog": len(all_records),
+        "filters": {
+            "q": q_v,
+            "country": country_v,
+            "purpose": purpose_v,
+            "orbit_tier": orbit_v,
+        },
+        "satellites": [satellite_to_api_state(rec) for rec in matched],
+    }
 
 
 def refresh_satellite_catalog_cache() -> dict[str, int]:
     repo = WorldRepository()
     fallback_catalog = repo.get_satellite_catalog_cache()
     records = fetch_current_satellites(fallback_catalog=fallback_catalog)
+    satcat_count = refresh_satcat_metadata_cache()
     active_cache = get_active_catalog_cache()
     if active_cache and active_cache[2] == "fresh":
         full_payload, retrieved_at, _ = active_cache
         if fallback_catalog is None or fallback_catalog[1] < retrieved_at:
             repo.save_satellite_catalog_cache(full_payload, retrieved_at)
-            return {"records_fetched": len(records), "records_persisted": len(full_payload)}
-    return {"records_fetched": len(records), "records_persisted": 0}
+            return {"records_fetched": len(records), "records_persisted": len(full_payload), "satcat_entries": satcat_count}
+    return {"records_fetched": len(records), "records_persisted": 0, "satcat_entries": satcat_count}
 
 
 @app.get("/space/satellites/{norad_id}/ground-track")
