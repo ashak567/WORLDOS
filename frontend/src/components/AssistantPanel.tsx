@@ -651,7 +651,26 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
       }
       handleMessage({ role: isUser ? 'user' : 'ai', message: text });
     },
-    onError: (error) => setMessage(error || 'The ElevenLabs conversation hit a snag.'),
+    onConnect: () => {
+      setMessage('Connected. Ask about the map or tell me what to show.');
+    },
+    onDisconnect: () => {
+      setMessage((prev) =>
+        /not available|Voice unavailable|snag|disconnected|failed|disabled/i.test(prev)
+          ? prev
+          : 'Voice session disconnected.'
+      );
+    },
+    onError: (error) => {
+      const errText = error || 'The ElevenLabs conversation hit a snag.';
+      if (/not available/i.test(errText)) {
+        setMessage(
+          `Voice unavailable: ${errText} (ElevenLabs workspace credits/minutes may be exhausted or agent unavailable — typed queries below still work).`
+        );
+      } else {
+        setMessage(errText);
+      }
+    },
     clientTools: {
       navigate_to_place: async (args: { place: string }) => {
         const query = typeof args?.place === 'string' ? args.place.trim() : '';
@@ -1121,7 +1140,7 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
   }, [messages]);
 
   const startConversation = async () => {
-    if (startingRef.current || conversation.status !== 'disconnected') return;
+    if (startingRef.current || conversation.status === 'connected' || conversation.status === 'connecting') return;
     startingRef.current = true;
     setIsStarting(true);
     setMessage('Connecting to your WORLDOS assistant…');
@@ -1129,13 +1148,12 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
       await wakeReleaseRef.current?.();
       const session = await getAssistantSession();
       if (session.signedUrl) {
-        await conversation.startSession({ signedUrl: session.signedUrl });
+        conversation.startSession({ signedUrl: session.signedUrl });
       } else if (session.conversationToken) {
-        await conversation.startSession({ conversationToken: session.conversationToken });
+        conversation.startSession({ conversationToken: session.conversationToken });
       } else {
         throw new Error('No valid session credentials received from server');
       }
-      setMessage('Connected. Ask about the map or tell me what to show.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not connect to ElevenLabs.');
     } finally {
@@ -1144,10 +1162,14 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
     }
   };
 
-  const wake = useWakeWord(agentName, isStarting || conversation.status !== 'disconnected', () => {
-    onWake?.();
-    void startConversation();
-  });
+  const wake = useWakeWord(
+    agentName,
+    isStarting || conversation.status === 'connected' || conversation.status === 'connecting',
+    () => {
+      onWake?.();
+      void startConversation();
+    }
+  );
   wakeReleaseRef.current = wake.releaseMicrophone;
 
   const sendQuestion = (event: FormEvent) => {
@@ -1513,7 +1535,7 @@ const AssistantPanelSession: React.FC<AssistantPanelProps> = ({
               </>
             ) : (
               <>
-                <button className="assistant-control-button primary" type="button" onClick={() => void startConversation()} disabled={isStarting}><Mic size={14} /> {isStarting ? 'Connecting…' : 'Start voice'}</button>
+                <button className="assistant-control-button primary" type="button" onClick={() => void startConversation()} disabled={isStarting || conversation.status === 'connecting'}><Mic size={14} /> {isStarting || conversation.status === 'connecting' ? 'Connecting…' : 'Start voice'}</button>
                 <button className="assistant-control-button" type="submit" disabled={!question.trim()}><Send size={14} /> Send Text</button>
               </>
             )}
