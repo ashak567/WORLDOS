@@ -1,5 +1,14 @@
 # WORLDOS progress
 
+## Checkpoint: Public live train and bus positions
+
+**Date:** 2026-12-11
+**Branch:** `feat/global-rail-bus-intelligence`
+
+Added the registered Fintraffic, KTMB, Rapid KL and Rapid Penang GTFS-Realtime VehiclePositions feeds. The shared backend poller persists evidence and canonical observations, rate-limits provider calls, restores full snapshots after restart and expires old markers. The Cesium client and plain vehicle list expose operator coverage, source/license links, freshness, IDs and dossiers. Finland's sampled feed omits per-vehicle GPS time and is explicitly marked partial. Other regions remain uncovered by live feeds. See [feed operations](docs/transit-feeds.md) and [ADR 0006](docs/adr/0006-public-gtfs-realtime-positions.md).
+
+Verification: 27 targeted tests passed in the Python 3.12 container against disposable PostGIS, including idempotent writes, persisted snapshot restoration and cross-connection polling locks. The frontend TypeScript/production build passed. A separate live smoke run persisted 361 vehicle reports; immediate repolling was throttled. The full backend suite and interactive browser rendering were not exercised for this checkpoint.
+
 ## Checkpoint: Deterministic Evidence-Aware Anomaly Detection Engine (Engine 15)
 
 **Date:** 2026-10-27

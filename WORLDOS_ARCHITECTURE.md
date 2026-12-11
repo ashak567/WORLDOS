@@ -83,4 +83,6 @@ Entity reconciliation follows a strict conservative rule: entities are auto-merg
 
 ## Decisions and consequences
 
+Public GTFS-Realtime VehiclePositions are ingested as canonical assets, evidence, timestamped position geometries and `transit.vehicle_position` observations. A bounded PostgreSQL raw snapshot cache controls current visible fleet membership; reads never fetch upstream. The shared poller preserves rate limits across API processes, and source timestamps control freshness and expiry. Feed-header fallback is explicit partial evidence with unknown GPS fix age. See [ADR 0006](docs/adr/0006-public-gtfs-realtime-positions.md) and [feed operations](docs/transit-feeds.md).
+
 PostGIS is chosen over a globe-centric document store because spatial predicates, relationships, temporal joins, and provenance need transactionally consistent joins. DuckDB is kept outside the write path to retain its fast local analytical workflow without creating two truth stores. Source IDs, not normalized names, control automatic fusion; this creates more review work but prevents misleading false merges.

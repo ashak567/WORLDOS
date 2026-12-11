@@ -20,11 +20,12 @@ class TransitTests(unittest.TestCase):
         self.assertEqual(result["features"][0]["properties"]["source_url"], "https://www.openstreetmap.org/node/1")
         self.assertEqual(result["retrieved_at"], now.isoformat())
 
-    def test_realtime_catalog_does_not_claim_live_coverage(self):
+    def test_realtime_catalog_does_not_claim_positions_without_a_snapshot(self):
         catalog = realtime_feed_catalog()
         self.assertEqual(catalog["status"], "unavailable")
-        self.assertEqual(catalog["feeds"], [])
-        self.assertIn("No operator-authorized", catalog["message"])
+        self.assertEqual(len(catalog["feeds"]), 4)
+        self.assertEqual(catalog["vehicles"], [])
+        self.assertTrue(all(feed["status"] == "unavailable" for feed in catalog["feeds"]))
 
     def test_overpass_request_must_be_a_small_valid_viewport(self):
         with self.assertRaisesRegex(ValueError, "no larger than 2"):

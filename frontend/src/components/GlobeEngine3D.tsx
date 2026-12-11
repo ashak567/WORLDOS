@@ -88,6 +88,7 @@ import {
   ThermalAnomalyEvent,
   InfrastructureNode,
   TransitFeatureCollection,
+  TransitVehicle,
   AircraftTrackPoint,
   RoutePlanResponse,
   PlaceItem,
@@ -283,6 +284,7 @@ interface GlobeEngine3DProps {
   thermalEvents?: ThermalAnomalyEvent[];
   infrastructure?: InfrastructureNode[];
   transitFeatures?: TransitFeatureCollection | null;
+  transitVehicles?: TransitVehicle[];
   selectedTrack?: AircraftTrackPoint[] | null;
   activeRoute?: RoutePlanResponse | null;
   activeRoadRoute?: RoadRouteResponse | null;
@@ -320,6 +322,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   thermalEvents = [],
   infrastructure = [],
   transitFeatures = null,
+  transitVehicles = [],
   selectedTrack = null,
   activeRoute = null,
   activeRoadRoute = null,
@@ -1430,6 +1433,28 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       if (source && !viewer.isDestroyed()) viewer.dataSources.remove(source, true);
     };
   }, [transitFeatures, layers, webglStatus]);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed()) return;
+    const trainOn = layers.find((layer) => layer.id === 'live-trains')?.enabled;
+    const busOn = layers.find((layer) => layer.id === 'live-buses')?.enabled;
+    const collection = viewer.scene.primitives.add(new BillboardCollection());
+    for (const vehicle of transitVehicles) {
+      if (!(vehicle.mode === 'train' ? trainOn : busOn)) continue;
+      const color = vehicle.freshness === 'stale' ? '#94a3b8' : vehicle.mode === 'train' ? '#fbbf24' : '#a78bfa';
+      const wheels = vehicle.mode === 'train' ? '<path d="m7 19-2 3m12-3 2 3M6 15h12"/>' : '<path d="M6 19v2m12-2v2"/>';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="18" rx="4" fill="#0f172a" stroke="${color}" stroke-width="2"/><path d="M7 6h10v6H7z" fill="${color}"/><g stroke="${color}" stroke-width="2">${wheels}</g><circle cx="8" cy="16" r="1" fill="${color}"/><circle cx="16" cy="16" r="1" fill="${color}"/></svg>`;
+      collection.add({
+        position: Cartesian3.fromDegrees(vehicle.longitude, vehicle.latitude, 20),
+        image: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+        width: 24, height: 24, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        id: { _worldosType: 'transit', _worldosData: vehicle },
+      });
+    }
+    viewer.scene.requestRender();
+    return () => { if (!viewer.isDestroyed()) viewer.scene.primitives.remove(collection); };
+  }, [transitVehicles, layers, webglStatus]);
 
   const cloudsEnabled = layers.find((l) => l.id === 'live-clouds')?.enabled ?? true;
 

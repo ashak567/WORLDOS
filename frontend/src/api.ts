@@ -1274,6 +1274,35 @@ export async function fetchTransitInfrastructure(bbox: BoundingBox): Promise<Tra
   return response.json();
 }
 
+export type TransitVehicle = {
+  id: string; entity_id: string; evidence_id: string; feed_id: string;
+  mode: 'train' | 'bus'; canonical_name: string; vehicle_id: string;
+  route_id: string | null; trip_id: string | null;
+  latitude: number; longitude: number; bearing: number | null; speed_mps: number | null;
+  observed_at: string; retrieved_at: string; timestamp_basis: 'vehicle' | 'feed_header';
+  source_name: string; evidence_locator: string; evidence_content_hash: string;
+  truth_class: 'OBSERVED'; age_seconds: number; freshness: 'fresh' | 'stale' | 'partial';
+};
+
+export type TransitFeedHealth = {
+  id: string; name: string; mode: 'train' | 'bus'; region: string;
+  documentation_url: string; attribution: string; license_url: string; center: [number, number];
+  status: 'fresh' | 'stale' | 'partial' | 'unavailable'; count: number; stale_count: number;
+  unknown_fix_time_count: number; expired_count: number; rejected_count: number;
+  retrieved_at: string | null; next_attempt_at: string | null; error: string | null;
+};
+
+export type TransitResponse = {
+  status: 'fresh' | 'partial' | 'unavailable'; feeds: TransitFeedHealth[]; vehicles: TransitVehicle[];
+  total_matched: number; truncated: boolean; as_of: string; enabled: boolean;
+};
+
+export async function fetchTransitVehicles(signal?: AbortSignal): Promise<TransitResponse> {
+  const response = await fetch(`${apiBase}/transit/vehicles`, { signal });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Transit positions unavailable');
+  return response.json();
+}
+
 // -----------------------------------------------------------------------------
 // Strategic Multi-Modal Route Planning (Phase 1)
 // -----------------------------------------------------------------------------

@@ -601,6 +601,43 @@ class WorldRepository:
                 return None
             return row["catalog"], row["retrieved_at"]
 
+    @contextmanager
+    def transit_poll_guard(self) -> Iterator[bool]:
+        # ponytail: one poller for the small catalog; shard by provider if it grows.
+        with self._connection() as conn:
+            acquired = conn.execute("SELECT pg_try_advisory_lock(716431002) AS acquired").fetchone()["acquired"]
+            conn.commit()
+            try:
+                yield acquired
+            finally:
+                if acquired:
+                    conn.execute("SELECT pg_advisory_unlock(716431002)")
+
+    def transit_feed_cache(self) -> dict[str, dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute("SELECT * FROM transit_feed_cache").fetchall()
+            return {row["feed_id"]: row for row in rows}
+
+    def record_transit_attempt(self, feed_id: str, attempted_at: datetime, next_attempt_at: datetime) -> None:
+        with self._connection() as conn:
+            conn.execute(
+                """INSERT INTO transit_feed_cache (feed_id,last_attempt_at,next_attempt_at)
+                   VALUES (%s,%s,%s) ON CONFLICT (feed_id) DO UPDATE SET
+                   last_attempt_at=EXCLUDED.last_attempt_at,next_attempt_at=EXCLUDED.next_attempt_at""",
+                (feed_id, attempted_at, next_attempt_at),
+            )
+
+    def save_transit_feed(self, feed_id: str, payload: bytes, retrieved_at: datetime) -> None:
+        with self._connection() as conn:
+            conn.execute(
+                """UPDATE transit_feed_cache SET payload=%s,retrieved_at=%s,error=NULL WHERE feed_id=%s""",
+                (payload, retrieved_at, feed_id),
+            )
+
+    def fail_transit_feed(self, feed_id: str, error: str, next_attempt_at: datetime) -> None:
+        with self._connection() as conn:
+            conn.execute("UPDATE transit_feed_cache SET error=%s,next_attempt_at=%s WHERE feed_id=%s", (error, next_attempt_at, feed_id))
+
     def save_satellite_catalog_cache(self, catalog: list[dict[str, Any]], retrieved_at: datetime) -> None:
         with self._connection() as conn, conn.cursor() as cur:
             cur.execute(
