@@ -575,6 +575,32 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
       'Radiometer Instrument': attr.instrument || 'VIIRS',
       'Coordinates': `[${data.latitude?.toFixed(4)}°, ${data.longitude?.toFixed(4)}°]`,
     };
+  } else if (type === 'transit') {
+    title = data.canonical_name;
+    categoryTag = `TRANSIT · ${data.mode?.toUpperCase()} · ${data.freshness?.toUpperCase()}`;
+    truthClass = 'OBSERVED';
+    timestamp = data.observed_at;
+    sourceName = `${data.source_name} · CC BY 4.0`;
+    locator = data.evidence_locator;
+    contentHash = data.evidence_content_hash;
+    quickStats = [
+      { label: data.timestamp_basis === 'vehicle' ? 'POSITION AGE' : 'SNAPSHOT AGE', value: `${data.age_seconds}s`, color: '#fbbf24' },
+      { label: 'GPS FIX TIME', value: data.timestamp_basis === 'vehicle' ? 'REPORTED' : 'UNKNOWN', color: '#a78bfa' },
+      { label: 'STATUS', value: data.freshness?.toUpperCase(), color: data.freshness === 'stale' ? '#94a3b8' : '#10b981' },
+    ];
+    properties = {
+      'Vehicle ID': data.vehicle_id,
+      'Route ID (publisher)': data.route_id,
+      'Trip ID (publisher)': data.trip_id,
+      'Feed ID': data.feed_id,
+      'Position timestamp basis': data.timestamp_basis === 'vehicle' ? 'Vehicle report' : 'Feed snapshot only; GPS fix age unknown',
+      'Retrieved at': data.retrieved_at,
+      'Evidence ID': data.evidence_id,
+      'Coordinates': `[${data.latitude.toFixed(5)}°, ${data.longitude.toFixed(5)}°]`,
+      'Bearing (reported)': data.bearing != null ? `${data.bearing}°` : undefined,
+      'Speed (GTFS reported)': data.speed_mps != null ? `${data.speed_mps} m/s` : undefined,
+      'Limitations': 'Operator telemetry may be delayed or inaccurate. Coordinates are not interpolated. Speeds use GTFS units as supplied.',
+    };
   } else if (type === 'infrastructure') {
     const attr = data.attributes || {};
     title = data.canonical_name || `Facility ${attr.node_id || ''}`;

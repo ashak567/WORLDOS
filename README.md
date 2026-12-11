@@ -26,3 +26,22 @@ Starting a conversation sends voice and text to ElevenLabs. WORLDOS map context 
 
 See [WORLDOS_ARCHITECTURE.md](WORLDOS_ARCHITECTURE.md) for the durable boundaries and [WORLDOS_PROGRESS.md](WORLDOS_PROGRESS.md) for the concrete checkpoint.
 
+## Railway and bus intelligence
+
+`GET /transit/infrastructure?min_lon=...&min_lat=...&max_lon=...&max_lat=...` returns viewport-bounded OpenStreetMap railway tracks, stations, and bus stops as GeoJSON. Requests are limited to 2° per axis to avoid global Overpass queries. Responses include an OSM feature link, retrieval timestamp, and [OpenStreetMap attribution](https://www.openstreetmap.org/copyright). This is live source retrieval, not a persisted global extract; coverage depends on OSM completeness and Overpass availability.
+
+`GET /transit/vehicles` serves the latest persisted operator-reported train and bus positions. Keyless GTFS-Realtime sources are registered for Fintraffic (Finland trains), KTMB (Malaysia trains), Rapid KL buses and Rapid Penang buses. `GET /transit/feeds` reports coverage, freshness, rejected/expired counts and errors. These are specific operator feeds; other regions have no live coverage from this catalog.
+
+The API background poller starts about 30 seconds after API startup, then refreshes no faster than every 120 seconds. Browser reads never trigger upstream requests. Coordinates remain at their published location, become stale after 180 seconds, and leave the visible dataset after 900 seconds. When a publisher omits the vehicle timestamp, the response explicitly uses `timestamp_basis=feed_header`, shows partial freshness, and cannot establish GPS fix age. Feed retrieval time never substitutes for GPS time.
+
+For an existing database, rebuild the API and apply migration 016 before using live transit:
+
+```powershell
+docker compose up -d --build
+docker compose exec api python -m app.migrate
+```
+
+Open **Live Train Positions** / **Live Bus Positions** in the intelligence dock. Expand **Train & bus coverage** to jump to an operator region, inspect source/license links, or select a vehicle from the list without relying on WebGL. Selecting a marker or list item opens its source dossier. Set `WORLDOS_ENABLE_TRANSIT=false` in the backend environment to disable polling. This also avoids new transit history writes on a small local installation; existing snapshots still expire normally.
+
+See [transit feed coverage and operations](docs/transit-feeds.md) and [ADR 0006](docs/adr/0006-public-gtfs-realtime-positions.md) for source terms, timestamps, database storage and tests.
+

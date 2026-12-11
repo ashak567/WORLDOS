@@ -14,6 +14,10 @@ import {
   CameraEntity,
   ThermalAnomalyEvent,
   InfrastructureNode,
+  TransitFeatureCollection,
+  fetchTransitInfrastructure,
+  TransitResponse,
+  fetchTransitVehicles,
   AircraftTrackPoint,
   RoutePlanResponse,
   fetchWorldContext,
@@ -136,6 +140,11 @@ export default function App() {
   const [cameras, setCameras] = useState<CameraEntity[]>([]);
   const [thermalEvents, setThermalEvents] = useState<ThermalAnomalyEvent[]>([]);
   const [infrastructure, setInfrastructure] = useState<InfrastructureNode[]>([]);
+  const [transitFeatures, setTransitFeatures] = useState<TransitFeatureCollection | null>(null);
+  const [liveTransit, setLiveTransit] = useState<TransitResponse | null>(null);
+  const [transitError, setTransitError] = useState<string | null>(null);
+  const transitLiveOn = layers.some((layer) => (layer.id === 'live-trains' || layer.id === 'live-buses') && layer.enabled);
+  const transitInfrastructureOn = layers.some((layer) => (layer.id === 'railway-infrastructure' || layer.id === 'bus-stops') && layer.enabled);
   const [selectedTrack, setSelectedTrack] = useState<AircraftTrackPoint[] | null>(null);
 
   // UI state
@@ -452,6 +461,73 @@ export default function App() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!viewportBbox || !transitInfrastructureOn) return;
+    const width = viewportBbox.max_lon - viewportBbox.min_lon;
+    const height = viewportBbox.max_lat - viewportBbox.min_lat;
+    if (width > 2 || height > 2) {
+      setTransitFeatures(null);
+      setLayers((prev) => prev.map((layer) => layer.id === 'railway-infrastructure' || layer.id === 'bus-stops' ? { ...layer, loading: false, feedStatus: 'partial', count: 0, error: 'Zoom in to load transit infrastructure (view must be at most 2° across).' } : layer));
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setLayers((prev) => prev.map((layer) => layer.id === 'railway-infrastructure' || layer.id === 'bus-stops' ? { ...layer, loading: true, error: undefined } : layer));
+      try {
+        const data = await fetchTransitInfrastructure(viewportBbox);
+        if (!active) return;
+        setTransitFeatures(data);
+        setLayers((prev) => prev.map((layer) => {
+          const kind = layer.id === 'railway-infrastructure' ? ['railway', 'railway_track'] : layer.id === 'bus-stops' ? ['bus_stop'] : null;
+          return kind ? { ...layer, loading: false, count: data.features.filter((f) => kind.includes(f.properties.kind)).length, lastUpdated: data.retrieved_at, feedStatus: data.status, error: undefined } : layer;
+        }));
+      } catch (error) {
+        if (!active) return;
+        setTransitFeatures(null);
+        setLayers((prev) => prev.map((layer) => layer.id === 'railway-infrastructure' || layer.id === 'bus-stops' ? { ...layer, loading: false, feedStatus: 'unavailable', error: error instanceof Error ? error.message : 'Transit data unavailable' } : layer));
+      }
+    }, 500);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [viewportBbox, transitInfrastructureOn]);
+
+  useEffect(() => {
+    if (!transitLiveOn) return;
+    const controller = new AbortController();
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const data = await fetchTransitVehicles(controller.signal);
+        if (controller.signal.aborted) return;
+        setLiveTransit(data);
+        setTransitError(null);
+        setLayers((prev) => prev.map((layer) => {
+          const mode = layer.id === 'live-trains' ? 'train' : layer.id === 'live-buses' ? 'bus' : null;
+          if (!mode) return layer;
+          const feeds = data.feeds.filter((f) => f.mode === mode);
+          const statuses = feeds.map((f) => f.status);
+          const feedStatus = statuses.every((s) => s === 'fresh') ? 'fresh' : statuses.every((s) => s === 'unavailable') ? 'unavailable' : statuses.every((s) => s === 'stale') ? 'stale' : 'partial';
+          const retrieved = feeds.map((f) => f.retrieved_at).filter((value): value is string => value !== null).sort();
+          return { ...layer, loading: false, count: data.vehicles.filter((v) => v.mode === mode).length, feedStatus, lastUpdated: retrieved.at(-1), error: feedStatus === 'unavailable' ? 'No current operator positions; see feed coverage.' : undefined };
+        }));
+        setSelectedItem((selected) => selected?.type === 'transit' ? (() => {
+          const updated = data.vehicles.find((v) => v.id === selected.data.id);
+          return updated ? { type: 'transit', data: updated } : null;
+        })() : selected);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setLiveTransit(null);
+        setTransitError(error instanceof Error ? error.message : 'Transit unavailable');
+        setSelectedItem((selected) => selected?.type === 'transit' ? null : selected);
+        setLayers((prev) => prev.map((layer) => layer.id === 'live-trains' || layer.id === 'live-buses' ? { ...layer, loading: false, count: 0, feedStatus: 'unavailable', error: 'Transit positions unavailable' } : layer));
+      } finally { busy = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [transitLiveOn]);
 
   useEffect(() => {
     let mounted = true;
@@ -815,6 +891,8 @@ export default function App() {
           cameras={cameras}
           thermalEvents={thermalEvents}
           infrastructure={infrastructure}
+          transitFeatures={transitFeatures}
+          transitVehicles={liveTransit?.vehicles ?? []}
           selectedTrack={selectedTrack}
           activeRoute={activeRoute}
           activeRoadRoute={activeRoadRoute}
@@ -856,6 +934,13 @@ export default function App() {
           layers={layers}
           liveContext={liveContext}
           contextError={liveContextError}
+          liveTransit={liveTransit}
+          transitError={transitError}
+          onFocusTransit={(center) => setTargetLocation({ center, zoom: 10 })}
+          onSelectTransit={(vehicle) => {
+            handleSelectItem({ type: 'transit', data: vehicle });
+            setTargetLocation({ center: [vehicle.longitude, vehicle.latitude], zoom: 14 });
+          }}
           onToggleLayer={handleToggleLayer}
           isCollapsed={isDockCollapsed}
           onToggleCollapse={() => setIsDockCollapsed((prev) => !prev)}

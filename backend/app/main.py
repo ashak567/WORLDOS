@@ -168,6 +168,8 @@ from .simulation import (
 )
 from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
+from .transit import fetch_transit_infrastructure, realtime_feed_catalog, refresh_transit_feeds, transit_enabled
+from .ingestion.gtfs_realtime import FEED_BY_ID, POLL_SECONDS
 from .places import (
     PlaceCategory,
     get_aerial_view_video,
@@ -229,6 +231,7 @@ async def lifespan(_app: FastAPI):
         asyncio.create_task(_scheduled_ingestion("AISStream", ingest_maritime_vessels, lambda: get_aisstream_settings().is_configured, 5 * 60)),
         asyncio.create_task(_scheduled_ingestion("NASA FIRMS", ingest_thermal_anomalies, lambda: get_firms_settings().is_configured, 15 * 60)),
         asyncio.create_task(_scheduled_ingestion("CelesTrak catalog cache", refresh_satellite_catalog_cache, lambda: True, 6 * 60 * 60)),
+        asyncio.create_task(_scheduled_ingestion("GTFS-Realtime", refresh_transit_feeds, transit_enabled, POLL_SECONDS)),
     ]
     try:
         yield
@@ -1970,6 +1973,51 @@ def list_infrastructure(
         attributes["truth_class"] = "SIMULATED"
         record["attributes"] = attributes
     return records
+
+
+@app.get("/transit/infrastructure")
+def transit_infrastructure(
+    min_lon: float = Query(..., ge=-180, le=180),
+    min_lat: float = Query(..., ge=-90, le=90),
+    max_lon: float = Query(..., ge=-180, le=180),
+    max_lat: float = Query(..., ge=-90, le=90),
+):
+    """Fetch viewport-bounded railway lines/stations and bus stops from OSM."""
+    try:
+        return fetch_transit_infrastructure(min_lon, min_lat, max_lon, max_lat)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("OpenStreetMap transit infrastructure unavailable: %s", exc)
+        raise HTTPException(status_code=503, detail="OpenStreetMap transit data is temporarily unavailable") from exc
+
+
+@app.get("/transit/feeds")
+def transit_realtime_feeds():
+    """Report operator feed coverage and health without requesting upstream feeds."""
+    return {key: value for key, value in transit_vehicle_states().items() if key != "vehicles"}
+
+
+@app.get("/transit/vehicles")
+def transit_vehicle_states(
+    mode: Literal["train", "bus"] | None = None,
+    feed_id: str | None = None,
+    min_lon: float | None = Query(default=None, ge=-180, le=180),
+    min_lat: float | None = Query(default=None, ge=-90, le=90),
+    max_lon: float | None = Query(default=None, ge=-180, le=180),
+    max_lat: float | None = Query(default=None, ge=-90, le=90),
+    limit: int = Query(default=5000, ge=1, le=10000),
+):
+    if feed_id and feed_id not in FEED_BY_ID:
+        raise HTTPException(status_code=404, detail="Unknown transit feed")
+    bounds = tuple(_clean_param(v, None) for v in (min_lon, min_lat, max_lon, max_lat))
+    if any(v is not None for v in bounds) and (any(v is None for v in bounds) or bounds[1] >= bounds[3]):
+        raise HTTPException(status_code=422, detail="Supply all four bounding box coordinates with min_lat < max_lat")
+    try:
+        cache = WorldRepository().transit_feed_cache()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Transit storage unavailable; apply migration 016 and check PostgreSQL") from None
+    return realtime_feed_catalog(cache, mode=mode, feed_id=feed_id, bbox=bounds if bounds[0] is not None else None, limit=_clean_param(limit, 5000))
 
 
 @app.post("/ingest/infrastructure")

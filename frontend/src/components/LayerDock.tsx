@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { LayerCategory, LayerDefinition, LayerId } from '../types/layers';
-import { LiveContextResponse, SatelliteFilterSpec } from '../api';
+import { LiveContextResponse, SatelliteFilterSpec, TransitResponse, TransitVehicle } from '../api';
+import { TransitCoverage } from './TransitCoverage';
 import { ChevronLeft, ChevronRight, Layers, Search, Filter } from 'lucide-react';
 
 interface LayerDockProps {
@@ -12,6 +13,10 @@ interface LayerDockProps {
   onToggleCollapse: () => void;
   satelliteFilter?: SatelliteFilterSpec | null;
   onSelectSatellitePreset?: (preset: { country?: string; purpose?: string; label?: string } | null) => void;
+  liveTransit: TransitResponse | null;
+  transitError: string | null;
+  onFocusTransit: (center: [number, number]) => void;
+  onSelectTransit: (vehicle: TransitVehicle) => void;
 }
 
 const CATEGORY_TITLES: Record<LayerCategory, string> = {
@@ -19,6 +24,7 @@ const CATEGORY_TITLES: Record<LayerCategory, string> = {
   aviation: 'AIRSPACE & AVIATION',
   maritime: 'MARITIME AIS',
   space: 'SPACE & ORBITAL',
+  transit: 'TRAINS & BUSES',
   surveillance: 'OPTICAL & SENSORS',
   disasters: 'DISASTERS & SEVERE EVENTS',
   weather: 'ATMOSPHERE & WEATHER RADAR',
@@ -33,6 +39,10 @@ export const LayerDock: React.FC<LayerDockProps> = ({
   onToggleCollapse,
   satelliteFilter = null,
   onSelectSatellitePreset,
+  liveTransit,
+  transitError,
+  onFocusTransit,
+  onSelectTransit,
 }) => {
   const [filterQuery, setFilterQuery] = useState('');
 
@@ -45,6 +55,7 @@ export const LayerDock: React.FC<LayerDockProps> = ({
 
   // Group by category
   const categories: LayerCategory[] = [
+    'transit',
     'aviation',
     'maritime',
     'space',
@@ -121,6 +132,7 @@ export const LayerDock: React.FC<LayerDockProps> = ({
       </div>
 
       <div className="layer-list">
+        <TransitCoverage data={liveTransit} error={transitError} onFocus={onFocusTransit} onSelect={onSelectTransit} />
         {contextError && !liveContext && (
           <div role="status" style={{ padding: '8px 10px', color: '#fbbf24', fontSize: 10 }}>
             Public news and climate feeds are currently unavailable.

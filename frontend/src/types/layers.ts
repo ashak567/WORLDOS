@@ -6,6 +6,10 @@ export type LayerId =
   | 'aircraft-states'
   | 'maritime-vessels'
   | 'space-satellites'
+  | 'railway-infrastructure'
+  | 'bus-stops'
+  | 'live-trains'
+  | 'live-buses'
   | 'surveillance-cameras'
   | 'earthquake-events'
   | 'natural-hazards'
@@ -19,6 +23,7 @@ export type LayerCategory =
   | 'aviation'
   | 'maritime'
   | 'space'
+  | 'transit'
   | 'surveillance'
   | 'disasters'
   | 'weather';
@@ -37,6 +42,7 @@ export interface SelectedItemPayload {
     | 'camera'
     | 'fire'
     | 'infrastructure'
+    | 'transit'
     | 'place';
   data: any;
 }
@@ -58,6 +64,30 @@ export interface LayerDefinition {
 }
 
 export const INITIAL_LAYERS: LayerDefinition[] = [
+  {
+    id: 'live-trains', name: 'Live Train Positions', category: 'transit',
+    description: 'Operator-reported positions from Finland and KTMB Malaysia. Coverage and GPS timestamp quality vary by feed.',
+    source: 'Fintraffic · KTMB / data.gov.my · CC BY 4.0', color: '#fbbf24', enabled: true, count: 0,
+    truthClass: 'OBSERVED', loading: true,
+  },
+  {
+    id: 'live-buses', name: 'Live Bus Positions', category: 'transit',
+    description: 'Rapid KL and Rapid Penang operator-reported bus positions. Old reports expire after 15 minutes.',
+    source: 'Prasarana / data.gov.my · CC BY 4.0', color: '#a78bfa', enabled: true, count: 0,
+    truthClass: 'OBSERVED', loading: true,
+  },
+  {
+    id: 'railway-infrastructure', name: 'Railways & Stations', category: 'transit',
+    description: 'OpenStreetMap railway tracks and stations for the current view; zoom in for coverage.',
+    source: 'OpenStreetMap · viewport query', color: '#fbbf24', enabled: false, count: 0,
+    truthClass: 'OBSERVED', loading: false,
+  },
+  {
+    id: 'bus-stops', name: 'Bus Stops', category: 'transit',
+    description: 'OpenStreetMap bus stops and stations for the current view; this is infrastructure, not live buses.',
+    source: 'OpenStreetMap · viewport query', color: '#a78bfa', enabled: false, count: 0,
+    truthClass: 'OBSERVED', loading: false,
+  },
   {
     id: 'country-boundaries',
     name: 'Sovereign Boundaries',
