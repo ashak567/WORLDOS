@@ -1258,6 +1258,22 @@ export async function fetchInfrastructure(nodeType?: string, limit: number = 100
   return response.json();
 }
 
+export type TransitFeatureCollection = {
+  type: 'FeatureCollection';
+  features: Array<{ type: 'Feature'; id: string; geometry: GeoJSON.Geometry; properties: Record<string, any> }>;
+  source: string;
+  source_url: string;
+  retrieved_at: string;
+  status: 'fresh' | 'partial';
+};
+
+export async function fetchTransitInfrastructure(bbox: BoundingBox): Promise<TransitFeatureCollection> {
+  const params = new URLSearchParams(Object.entries(bbox).map(([key, value]) => [key, String(value)]));
+  const response = await fetch(`${apiBase}/transit/infrastructure?${params}`);
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || `API returned ${response.status} fetching transit infrastructure`);
+  return response.json();
+}
+
 // -----------------------------------------------------------------------------
 // Strategic Multi-Modal Route Planning (Phase 1)
 // -----------------------------------------------------------------------------

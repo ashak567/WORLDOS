@@ -26,3 +26,9 @@ Starting a conversation sends voice and text to ElevenLabs. WORLDOS map context 
 
 See [WORLDOS_ARCHITECTURE.md](WORLDOS_ARCHITECTURE.md) for the durable boundaries and [WORLDOS_PROGRESS.md](WORLDOS_PROGRESS.md) for the concrete checkpoint.
 
+## Railway and bus infrastructure (initial API slice)
+
+`GET /transit/infrastructure?min_lon=...&min_lat=...&max_lon=...&max_lat=...` returns viewport-bounded OpenStreetMap railway tracks, stations, and bus stops as GeoJSON. Requests are limited to 2° per axis to avoid global Overpass queries. Responses include an OSM feature link, retrieval timestamp, and [OpenStreetMap attribution](https://www.openstreetmap.org/copyright). This is live source retrieval, not a persisted global extract; coverage depends on OSM completeness and Overpass availability.
+
+`GET /transit/feeds` reports configured GTFS-Realtime vehicle-position coverage. It currently returns `unavailable` because no operator-authorized feeds are configured. Static rail and bus infrastructure is never presented as moving vehicles. Confirm operator feed terms and rate limits before configuring feeds; keep credentials on the backend.
+

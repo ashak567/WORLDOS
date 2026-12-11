@@ -19,6 +19,7 @@ const CATEGORY_TITLES: Record<LayerCategory, string> = {
   aviation: 'AIRSPACE & AVIATION',
   maritime: 'MARITIME AIS',
   space: 'SPACE & ORBITAL',
+  transit: 'RAIL & BUS INFRASTRUCTURE',
   surveillance: 'OPTICAL & SENSORS',
   disasters: 'DISASTERS & SEVERE EVENTS',
   weather: 'ATMOSPHERE & WEATHER RADAR',

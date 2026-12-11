@@ -6,6 +6,8 @@ export type LayerId =
   | 'aircraft-states'
   | 'maritime-vessels'
   | 'space-satellites'
+  | 'railway-infrastructure'
+  | 'bus-stops'
   | 'surveillance-cameras'
   | 'earthquake-events'
   | 'natural-hazards'
@@ -19,6 +21,7 @@ export type LayerCategory =
   | 'aviation'
   | 'maritime'
   | 'space'
+  | 'transit'
   | 'surveillance'
   | 'disasters'
   | 'weather';
@@ -58,6 +61,18 @@ export interface LayerDefinition {
 }
 
 export const INITIAL_LAYERS: LayerDefinition[] = [
+  {
+    id: 'railway-infrastructure', name: 'Railways & Stations', category: 'transit',
+    description: 'OpenStreetMap railway tracks and stations for the current view; zoom in for coverage.',
+    source: 'OpenStreetMap · viewport query', color: '#fbbf24', enabled: false, count: 0,
+    truthClass: 'OBSERVED', loading: false,
+  },
+  {
+    id: 'bus-stops', name: 'Bus Stops', category: 'transit',
+    description: 'OpenStreetMap bus stops and stations for the current view; this is infrastructure, not live buses.',
+    source: 'OpenStreetMap · viewport query', color: '#a78bfa', enabled: false, count: 0,
+    truthClass: 'OBSERVED', loading: false,
+  },
   {
     id: 'country-boundaries',
     name: 'Sovereign Boundaries',

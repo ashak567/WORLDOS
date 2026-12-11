@@ -14,6 +14,7 @@ import {
   JulianDate,
   Simon1994PlanetaryPositions,
   ConstantProperty,
+  ColorMaterialProperty,
   DistanceDisplayCondition,
   GeoJsonDataSource,
   GoogleMaps,
@@ -86,6 +87,7 @@ import {
   CameraEntity,
   ThermalAnomalyEvent,
   InfrastructureNode,
+  TransitFeatureCollection,
   AircraftTrackPoint,
   RoutePlanResponse,
   PlaceItem,
@@ -280,6 +282,7 @@ interface GlobeEngine3DProps {
   cameras?: CameraEntity[];
   thermalEvents?: ThermalAnomalyEvent[];
   infrastructure?: InfrastructureNode[];
+  transitFeatures?: TransitFeatureCollection | null;
   selectedTrack?: AircraftTrackPoint[] | null;
   activeRoute?: RoutePlanResponse | null;
   activeRoadRoute?: RoadRouteResponse | null;
@@ -316,6 +319,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   cameras = [],
   thermalEvents = [],
   infrastructure = [],
+  transitFeatures = null,
   selectedTrack = null,
   activeRoute = null,
   activeRoadRoute = null,
@@ -1392,6 +1396,40 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       })
       .catch(() => {});
   }, [layers, geometries, webglStatus]);
+
+  // Render OSM transit features as an ephemeral presentation layer.
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    const railOn = layers.find((layer) => layer.id === 'railway-infrastructure')?.enabled ?? false;
+    const busOn = layers.find((layer) => layer.id === 'bus-stops')?.enabled ?? false;
+    if (!viewer || !transitFeatures || (!railOn && !busOn)) return;
+    let active = true;
+    let source: GeoJsonDataSource | null = null;
+    const collection = { ...transitFeatures, features: transitFeatures.features.filter((feature) => feature.properties.kind === 'bus_stop' ? busOn : railOn) };
+    GeoJsonDataSource.load(collection as any, { clampToGround: true }).then((loaded) => {
+      if (!active || viewer.isDestroyed()) return;
+      source = loaded;
+      for (const entity of loaded.entities.values) {
+        const props = (entity.properties as any)?.getValue?.(JulianDate.now()) ?? {};
+        const isBus = props.kind === 'bus_stop';
+        const color = Color.fromCssColorString(isBus ? '#a78bfa' : '#fbbf24');
+        if (entity.polyline) { entity.polyline.material = new ColorMaterialProperty(color); entity.polyline.width = new ConstantProperty(3); }
+        if (entity.position) entity.point = { pixelSize: 8, color, outlineColor: Color.BLACK, outlineWidth: 1, heightReference: HeightReference.CLAMP_TO_GROUND } as any;
+        (entity as any)._worldosType = 'infrastructure';
+        (entity as any)._worldosData = {
+          id: entity.id, canonical_name: props.name, truth_class: 'OBSERVED', source_name: 'OpenStreetMap',
+          source_slug: 'openstreetmap', evidence_locator: props.source_url, observed_at: props.retrieved_at,
+          attributes: { node_id: entity.id, node_type: props.kind, country: 'Unknown', elevation_m: 0, operator: 'Unknown', status: 'Mapped infrastructure', primary_code: entity.id, capabilities: [], tags: props.tags },
+        };
+      }
+      viewer.dataSources.add(loaded);
+      viewer.scene.requestRender();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      if (source && !viewer.isDestroyed()) viewer.dataSources.remove(source, true);
+    };
+  }, [transitFeatures, layers, webglStatus]);
 
   const cloudsEnabled = layers.find((l) => l.id === 'live-clouds')?.enabled ?? true;
 

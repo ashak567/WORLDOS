@@ -14,6 +14,8 @@ import {
   CameraEntity,
   ThermalAnomalyEvent,
   InfrastructureNode,
+  TransitFeatureCollection,
+  fetchTransitInfrastructure,
   AircraftTrackPoint,
   RoutePlanResponse,
   fetchWorldContext,
@@ -136,6 +138,7 @@ export default function App() {
   const [cameras, setCameras] = useState<CameraEntity[]>([]);
   const [thermalEvents, setThermalEvents] = useState<ThermalAnomalyEvent[]>([]);
   const [infrastructure, setInfrastructure] = useState<InfrastructureNode[]>([]);
+  const [transitFeatures, setTransitFeatures] = useState<TransitFeatureCollection | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<AircraftTrackPoint[] | null>(null);
 
   // UI state
@@ -452,6 +455,33 @@ export default function App() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!viewportBbox) return;
+    const width = viewportBbox.max_lon - viewportBbox.min_lon;
+    const height = viewportBbox.max_lat - viewportBbox.min_lat;
+    if (width > 2 || height > 2) {
+      setLayers((prev) => prev.map((layer) => layer.category === 'transit' ? { ...layer, loading: false, feedStatus: 'partial', error: 'Zoom in to load transit infrastructure (view must be at most 2° across).' } : layer));
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setLayers((prev) => prev.map((layer) => layer.category === 'transit' ? { ...layer, loading: true, error: undefined } : layer));
+      try {
+        const data = await fetchTransitInfrastructure(viewportBbox);
+        if (!active) return;
+        setTransitFeatures(data);
+        setLayers((prev) => prev.map((layer) => {
+          const kind = layer.id === 'railway-infrastructure' ? ['railway', 'railway_track'] : layer.id === 'bus-stops' ? ['bus_stop'] : null;
+          return kind ? { ...layer, loading: false, count: data.features.filter((f) => kind.includes(f.properties.kind)).length, lastUpdated: data.retrieved_at, feedStatus: data.status, error: undefined } : layer;
+        }));
+      } catch (error) {
+        if (!active) return;
+        setLayers((prev) => prev.map((layer) => layer.category === 'transit' ? { ...layer, loading: false, feedStatus: 'unavailable', error: error instanceof Error ? error.message : 'Transit data unavailable' } : layer));
+      }
+    }, 500);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [viewportBbox]);
 
   useEffect(() => {
     let mounted = true;
@@ -815,6 +845,7 @@ export default function App() {
           cameras={cameras}
           thermalEvents={thermalEvents}
           infrastructure={infrastructure}
+          transitFeatures={transitFeatures}
           selectedTrack={selectedTrack}
           activeRoute={activeRoute}
           activeRoadRoute={activeRoadRoute}

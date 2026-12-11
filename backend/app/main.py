@@ -168,6 +168,7 @@ from .simulation import (
 )
 from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
+from .transit import fetch_transit_infrastructure, realtime_feed_catalog
 from .places import (
     PlaceCategory,
     get_aerial_view_video,
@@ -1970,6 +1971,29 @@ def list_infrastructure(
         attributes["truth_class"] = "SIMULATED"
         record["attributes"] = attributes
     return records
+
+
+@app.get("/transit/infrastructure")
+def transit_infrastructure(
+    min_lon: float = Query(..., ge=-180, le=180),
+    min_lat: float = Query(..., ge=-90, le=90),
+    max_lon: float = Query(..., ge=-180, le=180),
+    max_lat: float = Query(..., ge=-90, le=90),
+):
+    """Fetch viewport-bounded railway lines/stations and bus stops from OSM."""
+    try:
+        return fetch_transit_infrastructure(min_lon, min_lat, max_lon, max_lat)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("OpenStreetMap transit infrastructure unavailable: %s", exc)
+        raise HTTPException(status_code=503, detail="OpenStreetMap transit data is temporarily unavailable") from exc
+
+
+@app.get("/transit/feeds")
+def transit_realtime_feeds():
+    """Report configured operator GTFS-Realtime feed coverage."""
+    return realtime_feed_catalog()
 
 
 @app.post("/ingest/infrastructure")
