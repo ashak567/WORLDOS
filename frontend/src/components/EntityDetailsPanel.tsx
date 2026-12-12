@@ -29,7 +29,7 @@ import {
   Activity,
   Layers,
 } from 'lucide-react';
-import { AircraftTrackPoint, AircraftState, TruthClass, fetchCameraLiveStream, CameraLiveStreamResponse } from '../api';
+import { AircraftTrackPoint, AircraftState, TruthClass, fetchCameraLiveStream, CameraLiveStreamResponse, TransportJourney, fetchTransportJourney } from '../api';
 
 interface EntityDetailsPanelProps {
   selectedItem: SelectedItemPayload | null;
@@ -335,6 +335,48 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
   onEnterCockpit,
 }) => {
   const [copiedHash, setCopiedHash] = useState(false);
+  const [journey, setJourney] = useState<TransportJourney | null>(null);
+  const [journeyLoading, setJourneyLoading] = useState(false);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedItem || (selectedItem.type !== 'transit' && selectedItem.type !== 'vessel')) {
+      setJourney(null);
+      setJourneyError(null);
+      setJourneyLoading(false);
+      return;
+    }
+    const mode: 'train' | 'bus' | 'ship' =
+      selectedItem.type === 'vessel'
+        ? 'ship'
+        : selectedItem.data?.mode === 'bus'
+        ? 'bus'
+        : 'train';
+    const id =
+      selectedItem.type === 'vessel'
+        ? String(selectedItem.data?.entity_id || selectedItem.data?.attributes?.mmsi || '')
+        : String(selectedItem.data?.id || selectedItem.data?.vehicle_id || '');
+    if (!id) return;
+
+    const controller = new AbortController();
+    setJourneyLoading(true);
+    setJourneyError(null);
+    fetchTransportJourney(mode, id, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setJourney(res);
+          setJourneyLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setJourney(null);
+          setJourneyError(err instanceof Error ? err.message : 'Journey schedule unavailable');
+          setJourneyLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [selectedItem]);
 
   if (!selectedItem) return null;
 
@@ -926,6 +968,107 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
             liveStreamUrl={liveStreamUrl}
             locator={locator}
           />
+        )}
+
+        {/* Unified Transport Journey Dossier (Trains, Buses, Ships) */}
+        {(type === 'transit' || type === 'vessel') && (
+          <section className="details-section" style={{ background: 'rgba(15, 23, 42, 0.72)', border: '1px solid rgba(56, 189, 248, 0.22)', borderRadius: 6, padding: 10 }}>
+            <h3 className="details-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <span>{type === 'vessel' ? 'MARITIME VOYAGE INTELLIGENCE' : 'UNIFIED JOURNEY & STOP SCHEDULE'}</span>
+              {journey && (
+                <span style={{ fontSize: 9, color: '#38bdf8' }}>{journey.journey_status.toUpperCase()}</span>
+              )}
+            </h3>
+            {journeyLoading && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Resolving authorized operator schedule…</div>}
+            {journeyError && <div style={{ fontSize: 11, color: '#fbbf24' }}>{journeyError}</div>}
+            {journey && (
+              <div style={{ fontSize: 11, color: 'var(--text-primary)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>ORIGIN</div>
+                    <div style={{ fontWeight: 700 }}>{journey.origin || 'Unknown'}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                      Sched: {journey.scheduled_departure ? new Date(journey.scheduled_departure).toUTCString().slice(17, 22) + ' UTC' : 'Unknown'}
+                      {journey.actual_departure ? ` · Act: ${new Date(journey.actual_departure).toUTCString().slice(17, 22)} UTC` : ''}
+                    </div>
+                  </div>
+                  <ArrowRight size={14} color="#38bdf8" />
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>DESTINATION</div>
+                    <div style={{ fontWeight: 700 }}>{journey.destination || 'Unknown'}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+                      Sched: {journey.scheduled_arrival ? new Date(journey.scheduled_arrival).toUTCString().slice(17, 22) + ' UTC' : 'Unknown'}
+                      {journey.estimated_arrival ? ` · Est: ${new Date(journey.estimated_arrival).toUTCString().slice(17, 22)} UTC` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6 }}>
+                  Operator: <strong style={{ color: 'var(--text-primary)' }}>{journey.operator}</strong>
+                  {journey.service_number ? ` · Service ${journey.service_number}` : ''}
+                  {journey.route_name ? ` · ${journey.route_name}` : ''}
+                </div>
+
+                {journey.stops.length > 0 ? (
+                  <div style={{ maxHeight: 190, overflowY: 'auto', borderTop: '1px solid rgba(148,163,184,0.16)', paddingTop: 6 }}>
+                    {journey.stops.map((stop) => {
+                      const badgeColor =
+                        stop.status === 'completed' ? '#34d399' :
+                        stop.status === 'delayed' ? '#fb923c' :
+                        stop.status === 'cancelled' ? '#f87171' :
+                        stop.status === 'upcoming' ? '#38bdf8' : '#94a3b8';
+                      return (
+                        <div key={`${stop.sequence}-${stop.stop_name}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '4px 0', borderBottom: '1px solid rgba(148,163,184,0.08)', fontSize: 10, gap: 6 }}>
+                          <div>
+                            <span style={{ color: 'var(--text-muted)', marginRight: 5 }}>#{stop.sequence}</span>
+                            <strong style={{ color: '#e2e8f0' }}>{stop.stop_name}</strong>
+                            {stop.track_or_platform ? <span style={{ color: 'var(--text-muted)' }}> · Pl {stop.track_or_platform}</span> : null}
+                            <div style={{ color: 'var(--text-muted)', fontSize: 9 }}>
+                              {[stop.city_or_municipality, stop.state_or_region, stop.country].filter(Boolean).join(', ') || 'Location metadata N/A'}
+                              {stop.scheduled_arrival || stop.scheduled_departure
+                                ? ` · Sched ${new Date((stop.scheduled_arrival || stop.scheduled_departure)!).toUTCString().slice(17, 22)}Z`
+                                : ''}
+                              {stop.actual_arrival || stop.actual_departure
+                                ? ` · Act ${new Date((stop.actual_arrival || stop.actual_departure)!).toUTCString().slice(17, 22)}Z`
+                                : ''}
+                              {stop.estimated_arrival || stop.estimated_departure
+                                ? ` · Est ${new Date((stop.estimated_arrival || stop.estimated_departure)!).toUTCString().slice(17, 22)}Z`
+                                : ''}
+                            </div>
+                          </div>
+                          <span style={{ fontSize: 9, fontWeight: 700, color: badgeColor, whiteSpace: 'nowrap' }}>
+                            {stop.status.toUpperCase()}
+                            {stop.delay_seconds && stop.delay_seconds > 60 ? ` +${Math.round(stop.delay_seconds / 60)}m` : ''}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
+                    No source-verified intermediate stop/port-call schedule available.
+                  </div>
+                )}
+
+                {journey.observed_track.length > 0 && (
+                  <div style={{ fontSize: 10, color: '#38bdf8', marginTop: 6 }}>
+                    Recorded AIS fixes: {journey.observed_track.length} observed waypoints preserved.
+                  </div>
+                )}
+
+                {journey.unknown_fields.length > 0 && (
+                  <div style={{ fontSize: 9, color: '#fbbf24', marginTop: 6 }}>
+                    Explicitly unknown: {journey.unknown_fields.join(', ')}
+                  </div>
+                )}
+                {journey.limitations.map((lim, i) => (
+                  <div key={i} style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 3 }}>
+                    {lim}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {/* Historical Track Timeline */}

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { TransitFeedHealth, TransitResponse, TransitVehicle } from '../api';
+import React, { useEffect, useState } from 'react';
+import { IndiaOperatorStatus, TransitFeedHealth, TransitResponse, TransitVehicle, fetchIndiaTransitStatus } from '../api';
 
 function formatShortUtc(value?: string | null): string {
   if (!value) return 'Never';
@@ -28,6 +28,18 @@ export function TransitCoverage({ data, error, onFocus, onSelect }: {
   onSelect: (vehicle: TransitVehicle) => void;
 }) {
   const [feedId, setFeedId] = useState('');
+  const [indiaOps, setIndiaOps] = useState<IndiaOperatorStatus[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchIndiaTransitStatus(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setIndiaOps(res.operators || []);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const allVehicles = data?.vehicles ?? [];
   const trainCount = allVehicles.filter((v) => v.mode === 'train').length;
   const busCount = allVehicles.filter((v) => v.mode === 'bus').length;
@@ -112,7 +124,7 @@ export function TransitCoverage({ data, error, onFocus, onSelect }: {
 
       <details>
         <summary style={{ cursor: 'pointer', fontSize: 10, color: 'var(--text-primary)' }}>
-          Operator details, freshness &amp; vehicle list ({vehicles.length})
+          Operator details, India access &amp; vehicle list ({vehicles.length})
         </summary>
         <p style={{ margin: '6px 0', color: 'var(--text-muted)', fontSize: 10 }}>
           Public operator feeds · backend polls due feeds every 2 minutes per operator. Positions become stale after 3 minutes and expire after 15 minutes.
@@ -160,6 +172,29 @@ export function TransitCoverage({ data, error, onFocus, onSelect }: {
             </div>
           </div>
         ))}
+        {indiaOps.length > 0 && (
+          <div style={{ marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid rgba(148,163,184,0.16)' }}>
+            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.07em', color: '#fbbf24', marginBottom: 4 }}>
+              INDIA AUTHORIZED OPERATOR STATUS (SEPARATE OPERATORS)
+            </div>
+            {indiaOps.map((op) => (
+              <div key={op.id} style={{ fontSize: 10, marginBottom: 5, padding: '4px 6px', background: 'rgba(15, 23, 42, 0.55)', borderRadius: 3 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+                  <strong style={{ color: '#e2e8f0' }}>{op.operator}</strong>
+                  <span style={{ color: op.available ? '#34d399' : '#f87171', fontSize: 9 }}>
+                    {op.available ? 'ACTIVE' : op.access_status.replace('_', ' ').toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>
+                  {op.scope} · Provider: {op.provider_to_contact}
+                </div>
+                <div style={{ fontSize: 9, color: '#fbbf24', marginTop: 2 }}>
+                  Env: {op.required_env_vars.join(', ')}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <label style={{ display: 'block', fontSize: 10, marginTop: 6 }}>
           Vehicle list (also usable without 3D WebGL)
           <select
@@ -211,3 +246,4 @@ export function TransitCoverage({ data, error, onFocus, onSelect }: {
     </div>
   );
 }
+

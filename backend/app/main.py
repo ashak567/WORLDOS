@@ -169,6 +169,8 @@ from .simulation import (
 from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
 from .transit import fetch_transit_infrastructure, realtime_feed_catalog, refresh_transit_feeds, transit_enabled
+from .transport_journey import resolve_transport_journey
+from .ingestion.india_transit import india_transit_status
 from .ingestion.gtfs_realtime import FEED_BY_ID
 from .places import (
     PlaceCategory,
@@ -2019,6 +2021,44 @@ def transit_vehicle_states(
     except Exception:
         raise HTTPException(status_code=503, detail="Transit storage unavailable; apply migration 016 and check PostgreSQL") from None
     return realtime_feed_catalog(cache, mode=mode, feed_id=feed_id, bbox=bounds if bounds[0] is not None else None, limit=_clean_param(limit, 5000))
+
+
+@app.get("/transit/vehicles/{vehicle_id:path}/journey")
+def transit_vehicle_journey(
+    vehicle_id: str,
+    mode: Literal["train", "bus"] | None = None,
+):
+    """Resolve unified journey details and ordered stops from authorized operator schedules."""
+    inferred_mode: Literal["train", "bus"] = mode or ("bus" if "rapid-bus" in vehicle_id or "bus" in vehicle_id else "train")
+    try:
+        journey = resolve_transport_journey(inferred_mode, vehicle_id)
+    except Exception as exc:
+        logger.warning("Transit journey resolution error for %s: %s", vehicle_id, exc)
+        raise HTTPException(status_code=503, detail="Transit storage or journey resolution unavailable") from None
+    if journey is None:
+        other_mode: Literal["train", "bus"] = "bus" if inferred_mode == "train" else "train"
+        journey = resolve_transport_journey(other_mode, vehicle_id)
+    if journey is None:
+        raise HTTPException(status_code=404, detail="Active transit vehicle not found")
+    return journey.model_dump(mode="json")
+
+
+@app.get("/transport/journey")
+def transport_journey(
+    mode: Literal["train", "bus", "ship"] = Query(...),
+    id: str = Query(..., min_length=1),
+):
+    """Unified transport journey contract for ships, trains, and buses."""
+    journey = resolve_transport_journey(mode, id.strip())
+    if journey is None:
+        raise HTTPException(status_code=404, detail="Transport vehicle or vessel not found")
+    return journey.model_dump(mode="json")
+
+
+@app.get("/transit/india/status")
+def transit_india_status():
+    """Expose authorized Indian railway/bus provider integration status separately per operator."""
+    return india_transit_status()
 
 
 @app.post("/ingest/infrastructure")

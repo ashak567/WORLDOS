@@ -567,6 +567,87 @@ class WorldRepository:
             cur.execute(sql, values)
             return [_clean_record(r) for r in cur.fetchall()]
 
+    def maritime_vessel(self, identifier: str) -> dict[str, Any] | None:
+        """Look up latest non-simulated AIS vessel observation by entity_id, MMSI, or IMO."""
+        sql = """
+            SELECT DISTINCT ON (e.id)
+                o.id AS observation_id,
+                e.id AS entity_id,
+                e.canonical_name,
+                o.measure,
+                o.value,
+                o.unit,
+                o.truth_class,
+                t.starts_at AS observed_at,
+                ST_X(g.geometry) AS longitude,
+                ST_Y(g.geometry) AS latitude,
+                ST_AsGeoJSON(g.geometry)::json AS geometry,
+                ev.locator AS evidence_locator,
+                ev.content_hash AS evidence_content_hash,
+                s.slug AS source_slug,
+                s.name AS source_name,
+                o.confidence,
+                o.attributes
+            FROM observations o
+            JOIN entities e ON e.id = o.subject_entity_id
+            JOIN time_intervals t ON t.id = o.time_interval_id
+            JOIN evidence ev ON ev.id = o.evidence_id
+            JOIN sources s ON s.id = ev.source_id
+            JOIN geometries g ON g.entity_id = e.id AND g.evidence_id = ev.id
+                AND g.geometry_kind = 'position' AND g.valid_during @> t.starts_at
+            WHERE o.measure = 'maritime.vessel_state'
+              AND o.truth_class <> 'SIMULATED'
+              AND LEFT(ev.locator, 14) <> 'ais://imo-itu/'
+              AND LEFT(ev.locator, 12) <> 'simulated://'
+              AND (
+                  e.id::text = %s
+                  OR e.source_key = %s
+                  OR o.attributes->>'mmsi' = %s
+                  OR o.attributes->>'imo' = %s
+              )
+            ORDER BY e.id, t.starts_at DESC
+            LIMIT 1
+        """
+        with self._connection() as conn, conn.cursor() as cur:
+            cur.execute(sql, (identifier, identifier, identifier, identifier))
+            row = cur.fetchone()
+            return _clean_record(row) if row else None
+
+    def maritime_vessel_track(self, identifier: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Query ordered historical AIS position observations for a vessel."""
+        limit = _extract_int(limit, 50)
+        sql = """
+            SELECT
+                o.id AS observation_id,
+                e.id AS entity_id,
+                e.canonical_name,
+                t.starts_at AS observed_at,
+                ST_X(g.geometry) AS longitude,
+                ST_Y(g.geometry) AS latitude,
+                ev.locator AS evidence_locator,
+                o.attributes
+            FROM observations o
+            JOIN entities e ON e.id = o.subject_entity_id
+            JOIN time_intervals t ON t.id = o.time_interval_id
+            JOIN evidence ev ON ev.id = o.evidence_id
+            JOIN geometries g ON g.entity_id = e.id AND g.evidence_id = ev.id
+                AND g.geometry_kind = 'position' AND g.valid_during @> t.starts_at
+            WHERE o.measure = 'maritime.vessel_state'
+              AND o.truth_class <> 'SIMULATED'
+              AND LEFT(ev.locator, 14) <> 'ais://imo-itu/'
+              AND LEFT(ev.locator, 12) <> 'simulated://'
+              AND (
+                  e.id::text = %s
+                  OR e.source_key = %s
+                  OR o.attributes->>'mmsi' = %s
+              )
+            ORDER BY t.starts_at ASC
+            LIMIT %s
+        """
+        with self._connection() as conn, conn.cursor() as cur:
+            cur.execute(sql, (identifier, identifier, identifier, limit))
+            return [_clean_record(r) for r in cur.fetchall()]
+
     def satellites(self, limit: int = 50) -> list[dict[str, Any]]:
         limit = _extract_int(limit, 50)
         sql = """
