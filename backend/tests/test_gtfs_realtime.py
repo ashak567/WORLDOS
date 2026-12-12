@@ -42,6 +42,24 @@ def snapshot(message=None, error=None):
 
 
 class GTFSRealtimeTests(unittest.TestCase):
+    def test_batch_ingest_reuses_connection_and_isolates_each_fact(self):
+        from app.storage import WorldRepository
+        repo = WorldRepository('postgresql://unused')
+        connection = MagicMock()
+        opened = []
+
+        @contextmanager
+        def one_connection():
+            opened.append(connection)
+            yield connection
+
+        with patch.object(repo, '_connection', side_effect=one_connection), patch.object(repo, 'ingest') as ingest:
+            self.assertEqual(repo.ingest_many(['first', 'second']), 2)
+
+        self.assertEqual(opened, [connection])
+        self.assertEqual(connection.transaction.call_count, 2)
+        self.assertEqual([call.kwargs['connection'] for call in ingest.call_args_list], [connection, connection])
+
     def test_raw_evidence_and_idempotent_world_bundle(self):
         message = fixture()
         raw = message.SerializeToString()
@@ -155,7 +173,7 @@ class GTFSRealtimeTests(unittest.TestCase):
         with patch('app.transit.fetch_vehicle_feed') as fetch:
             refresh_transit_feeds(repo)
             fetch.assert_not_called()
-        repo.ingest.assert_not_called()
+        repo.ingest_many.assert_not_called()
 
     def test_failed_feed_does_not_block_other_operators(self):
         repo = MagicMock()
@@ -165,9 +183,10 @@ class GTFSRealtimeTests(unittest.TestCase):
         message = fixture()
         message.header.timestamp = int(datetime.now(UTC).timestamp())
         message.entity[0].vehicle.timestamp = message.header.timestamp
+        repo.ingest_many.return_value = 1
         with patch('app.transit.fetch_vehicle_feed', side_effect=[OSError('offline')] + [message.SerializeToString()] * 3):
             refresh_transit_feeds(repo)
-        self.assertEqual(repo.ingest.call_count, 3)
+        self.assertEqual(repo.ingest_many.call_count, 3)
         self.assertEqual(repo.save_transit_feed.call_count, 3)
         self.assertEqual(repo.fail_transit_feed.call_count, 1)
 
@@ -185,6 +204,7 @@ class GTFSRealtimeTests(unittest.TestCase):
             cache[feed_id] = {'next_attempt_at': next_attempt_at}
         repo.record_transit_attempt.side_effect = record_attempt
         repo.fail_transit_feed.side_effect = lambda feed_id, error, next_attempt_at: cache[feed_id].update(next_attempt_at=next_attempt_at)
+        repo.ingest_many.return_value = 1
         error = HTTPError(FEEDS[1].url, 429, 'rate limit', {'Retry-After': '600'}, BytesIO())
         with patch('app.transit.fetch_vehicle_feed', side_effect=[fixture().SerializeToString(), error]) as fetch:
             refresh_transit_feeds(repo)
@@ -243,8 +263,8 @@ class TransitDatabaseTests(unittest.TestCase):
                 message.entity[0].vehicle.vehicle.id = f'synthetic-{uuid4()}'
                 record = parse_vehicle_feed(message.SerializeToString(), FEEDS[2], NOW)[0][0]
                 bundle = vehicle_bundle(record)
-                repo.ingest(bundle)
-                repo.ingest(bundle)
+                self.assertEqual(repo.ingest_many([bundle, bundle]), 2)
+                self.assertEqual(repo.ingest_many([bundle, bundle]), 2)
                 count = connection.execute('SELECT count(*) AS n FROM observations WHERE id=%s', (bundle.observation.id,)).fetchone()['n']
                 self.assertEqual(count, 1)
                 repo.record_transit_attempt(FEEDS[2].id, NOW, NOW + timedelta(seconds=120))
