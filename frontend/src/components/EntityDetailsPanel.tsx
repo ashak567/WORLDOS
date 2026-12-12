@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { SelectedItemPayload } from '../types/layers';
 import {
   X,
@@ -30,6 +30,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { AircraftTrackPoint, AircraftState, TruthClass, fetchCameraLiveStream, CameraLiveStreamResponse, TransportJourney, fetchTransportJourney } from '../api';
+import { computeSatelliteHorizonFootprint } from '../cesium/advancedIntelligenceLayers';
 
 interface EntityDetailsPanelProps {
   selectedItem: SelectedItemPayload | null;
@@ -37,6 +38,7 @@ interface EntityDetailsPanelProps {
   onClose: () => void;
   onFlyTo?: (coords: [number, number], zoom?: number) => void;
   onEnterCockpit?: (aircraft: AircraftState) => void;
+  onReplayPointChange?: (point: { latitude: number; longitude: number; altitudeMeters?: number; label?: string } | null) => void;
 }
 
 const resolveCameraVideoSource = (cameraId: string, name: string) => {
@@ -333,11 +335,63 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
   onClose,
   onFlyTo,
   onEnterCockpit,
+  onReplayPointChange,
 }) => {
   const [copiedHash, setCopiedHash] = useState(false);
   const [journey, setJourney] = useState<TransportJourney | null>(null);
   const [journeyLoading, setJourneyLoading] = useState(false);
   const [journeyError, setJourneyError] = useState<string | null>(null);
+  const [replayIndex, setReplayIndex] = useState<number>(0);
+  const [isReplaying, setIsReplaying] = useState(false);
+
+  const recordedReplayPoints = useMemo(() => {
+    if (track && track.length > 1) {
+      return track.map((pt) => ({
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        altitudeMeters: pt.attributes?.geo_altitude ?? pt.attributes?.baro_altitude ?? 10000,
+        observedAt: pt.observed_at,
+        label: `${new Date(pt.observed_at).toLocaleTimeString()} · ${pt.latitude.toFixed(2)}°, ${pt.longitude.toFixed(2)}°`,
+      }));
+    }
+    if (journey && journey.observed_track && journey.observed_track.length > 1) {
+      return journey.observed_track.map((pt) => ({
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        altitudeMeters: 150,
+        observedAt: pt.observed_at || '',
+        label: `${pt.observed_at ? new Date(pt.observed_at).toLocaleTimeString() : 'Fix'} · ${pt.latitude.toFixed(2)}°, ${pt.longitude.toFixed(2)}°`,
+      }));
+    }
+    return [];
+  }, [track, journey]);
+
+  useEffect(() => {
+    setIsReplaying(false);
+    setReplayIndex(0);
+    onReplayPointChange?.(null);
+  }, [selectedItem?.type, selectedItem?.data?.id]);
+
+  useEffect(() => {
+    if (!isReplaying || recordedReplayPoints.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setReplayIndex((prev) => (prev + 1) % recordedReplayPoints.length);
+    }, 850);
+    return () => window.clearInterval(timer);
+  }, [isReplaying, recordedReplayPoints.length]);
+
+  useEffect(() => {
+    if (!isReplaying && replayIndex === 0) {
+      onReplayPointChange?.(null);
+      return;
+    }
+    const pt = recordedReplayPoints[replayIndex];
+    if (pt) {
+      onReplayPointChange?.(pt);
+    } else {
+      onReplayPointChange?.(null);
+    }
+  }, [isReplaying, replayIndex, recordedReplayPoints]);
 
   useEffect(() => {
     if (!selectedItem || (selectedItem.type !== 'transit' && selectedItem.type !== 'vessel')) {
@@ -559,6 +613,12 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
       'Elements Age': Number.isFinite(attr.elements_age_hours) ? `${attr.elements_age_hours.toFixed(1)} hours` : undefined,
       'Feed Status': attr.element_set_status || undefined,
       'Ephemeris Method': attr.calculation_method || undefined,
+      'Theoretical LOS Swath (DERIVED)': Number.isFinite(attr.altitude_km)
+        ? `~${Math.round(computeSatelliteHorizonFootprint(attr.altitude_km).swathDiameterKm).toLocaleString()} km horizon span`
+        : undefined,
+      'Max Horizon Central Angle (DERIVED)': Number.isFinite(attr.altitude_km)
+        ? `${computeSatelliteHorizonFootprint(attr.altitude_km).maxCentralAngleDeg.toFixed(1)}° (geometric LOS only, not sensor FOV)`
+        : undefined,
     };
   } else if (type === 'camera') {
     const attr = data.attributes || {};
@@ -1056,6 +1116,31 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
                   </div>
                 )}
 
+                {journey.observed_track.length > 1 && (
+                  <div className="track-replay-controls">
+                    <button
+                      type="button"
+                      className="atmo-pill-btn active"
+                      onClick={() => setIsReplaying((prev) => !prev)}
+                    >
+                      {isReplaying ? 'PAUSE REPLAY' : 'REPLAY AIS TRACK'}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={journey.observed_track.length - 1}
+                      value={Math.min(replayIndex, journey.observed_track.length - 1)}
+                      onChange={(e) => {
+                        setIsReplaying(false);
+                        setReplayIndex(Number(e.target.value));
+                      }}
+                    />
+                    <span>
+                      {replayIndex + 1}/{journey.observed_track.length}
+                    </span>
+                  </div>
+                )}
+
                 {journey.unknown_fields.length > 0 && (
                   <div style={{ fontSize: 9, color: '#fbbf24', marginTop: 6 }}>
                     Explicitly unknown: {journey.unknown_fields.join(', ')}
@@ -1080,6 +1165,30 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
             >
               <History size={12} color="var(--cy)" /> Historical Observation Track ({track.length} points)
             </h3>
+            {track.length > 1 && (
+              <div className="track-replay-controls">
+                <button
+                  type="button"
+                  className="atmo-pill-btn active"
+                  onClick={() => setIsReplaying((prev) => !prev)}
+                >
+                  {isReplaying ? 'PAUSE REPLAY' : 'REPLAY TRACK'}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={track.length - 1}
+                  value={Math.min(replayIndex, track.length - 1)}
+                  onChange={(e) => {
+                    setIsReplaying(false);
+                    setReplayIndex(Number(e.target.value));
+                  }}
+                />
+                <span>
+                  {replayIndex + 1}/{track.length}
+                </span>
+              </div>
+            )}
             <div className="track-history-list">
               {track.map((pt, idx) => (
                 <div key={idx} className="track-history-item">

@@ -44,6 +44,11 @@ import {
 } from './api';
 import { BasemapMode, INITIAL_LAYERS, LayerDefinition, LayerId } from './types/layers';
 import { SelectedItemPayload } from './types/layers';
+import {
+  AtmosphereTelemetry,
+  GraphicsQualityProfile,
+  SunTimeOfDayMode,
+} from './cesium/atmosphereEngine';
 import { GlobeEngine3D } from './components/GlobeEngine3D';
 import { HudBar } from './components/HudBar';
 import { LayerDock } from './components/LayerDock';
@@ -146,6 +151,13 @@ export default function App() {
   const transitLiveOn = layers.some((layer) => (layer.id === 'live-trains' || layer.id === 'live-buses') && layer.enabled);
   const transitInfrastructureOn = layers.some((layer) => (layer.id === 'railway-infrastructure' || layer.id === 'bus-stops') && layer.enabled);
   const [selectedTrack, setSelectedTrack] = useState<AircraftTrackPoint[] | null>(null);
+  const [qualityProfile, setQualityProfile] = useState<GraphicsQualityProfile>('high');
+  const [sunTimeMode, setSunTimeMode] = useState<SunTimeOfDayMode>('live');
+  const [osmBuildingsEnabled, setOsmBuildingsEnabled] = useState<boolean>(true);
+  const [bathymetryEnabled, setBathymetryEnabled] = useState<boolean>(false);
+  const [contoursEnabled, setContoursEnabled] = useState<boolean>(false);
+  const [atmosphereTelemetry, setAtmosphereTelemetry] = useState<AtmosphereTelemetry | null>(null);
+  const [replayPoint, setReplayPoint] = useState<{ latitude: number; longitude: number; altitudeMeters?: number; label?: string } | null>(null);
 
   // UI state
   const [selectedItem, setSelectedItem] = useState<SelectedItemPayload | null>(null);
@@ -368,6 +380,17 @@ export default function App() {
         if (l.id === 'space-satellites') return { ...l, count: visibleSatellites.length };
         if (l.id === 'surveillance-cameras') return { ...l, count: cameras.length };
         if (l.id === 'thermal-fires') return { ...l, count: thermalEvents.length };
+        if (l.id === 'density-heatmap') {
+          return {
+            ...l,
+            count:
+              aircraft.length +
+              vessels.length +
+              (liveTransit?.vehicles.length ?? 0) +
+              thermalEvents.length +
+              naturalEvents.length,
+          };
+        }
         return l;
       })
     );
@@ -382,6 +405,7 @@ export default function App() {
     visibleSatellites,
     cameras,
     thermalEvents,
+    liveTransit,
   ]);
 
   // Initial load of global geometries and multi-domain feeds
@@ -884,6 +908,17 @@ export default function App() {
           infraCount={infrastructure.length}
           cameras={cameras}
           onJumpToCamera={handleJumpToCamera}
+          qualityProfile={qualityProfile}
+          onChangeQualityProfile={setQualityProfile}
+          sunTimeMode={sunTimeMode}
+          onChangeSunTimeMode={setSunTimeMode}
+          osmBuildingsEnabled={osmBuildingsEnabled}
+          onToggleOsmBuildings={() => setOsmBuildingsEnabled((prev) => !prev)}
+          bathymetryEnabled={bathymetryEnabled}
+          onToggleBathymetry={() => setBathymetryEnabled((prev) => !prev)}
+          contoursEnabled={contoursEnabled}
+          onToggleContours={() => setContoursEnabled((prev) => !prev)}
+          atmosphereTelemetry={atmosphereTelemetry}
         />
       )}
 
@@ -924,6 +959,13 @@ export default function App() {
           cloudFrame={activeCloudFrame}
           onCloudTileErrorChange={setCloudTileErrorCount}
           onCockpitCloudEstimate={setCockpitCloudEstimate}
+          qualityProfile={qualityProfile}
+          sunTimeMode={sunTimeMode}
+          osmBuildingsEnabled={osmBuildingsEnabled}
+          bathymetryEnabled={bathymetryEnabled}
+          contoursEnabled={contoursEnabled}
+          replayPoint={replayPoint}
+          onAtmosphereTelemetry={setAtmosphereTelemetry}
           cockpitAircraft={cockpitAircraft}
           onExitCockpit={handleExitCockpit}
           onViewportChange={handleViewportChange}
@@ -1028,9 +1070,11 @@ export default function App() {
         <EntityDetailsPanel
           selectedItem={selectedItem}
           track={selectedTrack}
+          onReplayPointChange={setReplayPoint}
           onClose={() => {
             setSelectedItem(null);
             setSelectedTrack(null);
+            setReplayPoint(null);
           }}
           onEnterCockpit={(aircraft) => {
             setCockpitAircraft(aircraft);

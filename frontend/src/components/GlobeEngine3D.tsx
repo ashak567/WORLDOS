@@ -101,6 +101,29 @@ import {
 } from '../api';
 import { BasemapMode, LayerDefinition, SelectedItemPayload } from '../types/layers';
 import {
+  AtmosphereTelemetry,
+  GraphicsQualityProfile,
+  SunTimeOfDayMode,
+  applyContinuousAtmosphere,
+  getQualitySettings,
+} from '../cesium/atmosphereEngine';
+import { VolumetricCloudController, createVolumetricCloudStage } from '../cesium/volumetricCloudsStage';
+import {
+  TerrainCitiesState,
+  applyElevationContourMaterial,
+  applyTerrainShadows,
+  createTerrainCitiesState,
+  destroyTerrainCitiesState,
+  syncOsmBuildings,
+  syncTerrainAndBathymetry,
+} from '../cesium/terrainAndCitiesEngine';
+import {
+  DensityPoint,
+  addSatelliteCoverageEntities,
+  buildObservationDensityHeatmap,
+  createDensityHeatmapProvider,
+} from '../cesium/advancedIntelligenceLayers';
+import {
   CloudFrameInfo,
   CloudBrightnessEstimate,
   sampleSatelliteCloudBrightness,
@@ -303,6 +326,13 @@ interface GlobeEngine3DProps {
   cloudFrame?: CloudFrameInfo | null;
   onCloudTileErrorChange?: (count: number) => void;
   onCockpitCloudEstimate?: (estimate: CloudBrightnessEstimate | null) => void;
+  qualityProfile?: GraphicsQualityProfile;
+  sunTimeMode?: SunTimeOfDayMode;
+  osmBuildingsEnabled?: boolean;
+  bathymetryEnabled?: boolean;
+  contoursEnabled?: boolean;
+  replayPoint?: { latitude: number; longitude: number; altitudeMeters?: number; label?: string } | null;
+  onAtmosphereTelemetry?: (telemetry: AtmosphereTelemetry) => void;
   onViewportChange: (bbox: BoundingBox, zoom?: number) => void;
   onSelectItem: (item: SelectedItemPayload) => void;
 }
@@ -341,6 +371,13 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   cloudFrame = null,
   onCloudTileErrorChange,
   onCockpitCloudEstimate,
+  qualityProfile = 'high',
+  sunTimeMode = 'live',
+  osmBuildingsEnabled = true,
+  bathymetryEnabled = false,
+  contoursEnabled = false,
+  replayPoint = null,
+  onAtmosphereTelemetry,
   onViewportChange,
   onSelectItem,
 }) => {
@@ -361,6 +398,21 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   onCockpitCloudEstimateRef.current = onCockpitCloudEstimate;
   const cloudFrameRef = useRef<CloudFrameInfo | null>(cloudFrame);
   cloudFrameRef.current = cloudFrame;
+  const qualityProfileRef = useRef<GraphicsQualityProfile>(qualityProfile);
+  qualityProfileRef.current = qualityProfile;
+  const sunTimeModeRef = useRef<SunTimeOfDayMode>(sunTimeMode);
+  sunTimeModeRef.current = sunTimeMode;
+  const layersRef = useRef<LayerDefinition[]>(layers);
+  layersRef.current = layers;
+  const onAtmosphereTelemetryRef = useRef(onAtmosphereTelemetry);
+  onAtmosphereTelemetryRef.current = onAtmosphereTelemetry;
+  const isSoftwareRendererRef = useRef<boolean>(false);
+  const volumetricCloudsRef = useRef<VolumetricCloudController | null>(null);
+  const terrainCitiesRef = useRef<TerrainCitiesState>(createTerrainCitiesState());
+  const heatmapImageryLayerRef = useRef<ImageryLayer | null>(null);
+  const heatmapBuildSeqRef = useRef<number>(0);
+  const cloudMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const replayEntityRef = useRef<any>(null);
 
   const isMobileRef = useRef(false);
   if (typeof window !== 'undefined') {
@@ -853,12 +905,39 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     };
     viewer.canvas.addEventListener('webglcontextlost', onWebglContextLost);
 
+    // Detect software WebGL rasterizers (e.g. SwiftShader/llvmpipe) to keep rendering smooth
+    try {
+      const glCtx = (viewer.scene as any).context?._gl as WebGLRenderingContext | undefined;
+      const dbgExt = glCtx?.getExtension('WEBGL_debug_renderer_info');
+      const glRenderer = dbgExt ? String(glCtx?.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || '') : '';
+      isSoftwareRendererRef.current = /SwiftShader|llvmpipe|Software|ANGLE \(Google/i.test(glRenderer);
+    } catch {
+      isSoftwareRendererRef.current = false;
+    }
+
+    const initialPreset = getQualitySettings(qualityProfileRef.current, isMobile, isSoftwareRendererRef.current);
+    viewer.resolutionScale = initialPreset.resolutionScale;
+    viewer.scene.msaaSamples = webglCheck.hasWebgl2 ? initialPreset.msaaSamples : 1;
+
     // Catch runtime WebGL / shader compilation errors cleanly inside the map viewport
     const onSceneRenderError = (_scene: any, error: any) => {
+      const msg = error instanceof Error ? error.message : String(error || 'WebGL shader or rendering failure occurred.');
+      if (
+        volumetricCloudsRef.current &&
+        /worldos_cloud|worldos_volumetric_clouds|PostProcessStage|_target|u_eumetsatMask|u_cloudVolumeTexture|Fragment shader failed to compile/i.test(msg)
+      ) {
+        console.warn('Disabling volumetric cloud pass after shader warning:', msg);
+        try {
+          volumetricCloudsRef.current.destroy();
+        } catch {}
+        volumetricCloudsRef.current = null;
+        try {
+          if (!viewer.isDestroyed()) viewer.scene.requestRender();
+        } catch {}
+        return;
+      }
       console.error('Cesium scene renderError:', error);
-      triggerGraphicsFallback(
-        error instanceof Error ? error.message : 'WebGL shader or rendering failure occurred.'
-      );
+      triggerGraphicsFallback(msg);
     };
     viewer.scene.renderError.addEventListener(onSceneRenderError);
 
@@ -895,15 +974,21 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     viewer.scene.globe.atmosphereMieCoefficient = new Cartesian3(21e-6, 21e-6, 21e-6);
     if (viewer.scene.skyAtmosphere) {
       viewer.scene.skyAtmosphere.show = true;
-      viewer.scene.skyAtmosphere.atmosphereLightIntensity = 10.0;
-      viewer.scene.skyAtmosphere.brightnessShift = 0.15;
     }
     if (viewer.scene.fog) {
       viewer.scene.fog.enabled = true;
-      viewer.scene.fog.density = 0.000035;
-      viewer.scene.fog.visualDensityScalar = 0.15;
-      viewer.scene.fog.screenSpaceErrorFactor = 2.0;
     }
+    try {
+      applyContinuousAtmosphere(
+        viewer,
+        viewer.camera.positionCartographic?.height ?? 12_000_000,
+        initialPreset,
+        sunTimeModeRef.current,
+        20,
+        0,
+        false,
+      );
+    } catch {}
 
     // Initial camera view
     viewer.camera.setView({
@@ -1219,7 +1304,72 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
 
         c.billboard.position = Cartesian3.fromDegrees(c.lon, c.lat, c.altMeters);
       }
+
+      // 4. Continuous Space-to-Ground Planetary Atmosphere, Volumetric Clouds & Telemetry
+      const frameDeltaMs = Math.max(4, dt * 1000);
+      if (frameDeltaMs < 250) {
+        smoothedFps = smoothedFps * 0.88 + (1000 / frameDeltaMs) * 0.12;
+      }
+      if (now - lastAtmoUpdateMs >= 110) {
+        lastAtmoUpdateMs = now;
+        try {
+          const carto = viewer.camera.positionCartographic;
+          const cameraAltMeters = Number.isFinite(carto?.height) ? Math.max(5, carto.height) : 12_000_000;
+          const latDeg = carto ? CesiumMath.toDegrees(carto.latitude) : 20;
+          const lonDeg = carto ? CesiumMath.toDegrees(carto.longitude) : 0;
+          const activePreset = getQualitySettings(
+            qualityProfileRef.current,
+            isMobileRef.current,
+            isSoftwareRendererRef.current,
+          );
+          const inCockpit = Boolean(cockpitAircraftRef.current);
+          const { regime, solarElevationDeg } = applyContinuousAtmosphere(
+            viewer,
+            cameraAltMeters,
+            activePreset,
+            sunTimeModeRef.current,
+            latDeg,
+            lonDeg,
+            inCockpit,
+          );
+          applyTerrainShadows(viewer, activePreset.enableShadows, cameraAltMeters, inCockpit);
+
+          const cloudsOn = layersRef.current.find((l) => l.id === 'live-clouds')?.enabled ?? true;
+          volumetricCloudsRef.current?.update({
+            enabled: activePreset.enableVolumetricClouds && cloudsOn,
+            cameraAltMeters,
+            viewSteps: activePreset.cloudViewSteps,
+            lightSteps: activePreset.cloudLightSteps,
+            coverage: 0.48,
+            windOffset: (now * 0.000012) % 100,
+          });
+
+          if (now - lastTelemetryEmitMs >= 450 && onAtmosphereTelemetryRef.current) {
+            lastTelemetryEmitMs = now;
+            onAtmosphereTelemetryRef.current({
+              regime,
+              cameraAltKm: Math.round((cameraAltMeters / 1000) * 10) / 10,
+              solarElevationDeg: Math.round(solarElevationDeg * 10) / 10,
+              quality: activePreset.profile,
+              timeMode: sunTimeModeRef.current,
+              fps: Math.max(1, Math.round(smoothedFps)),
+              volumetricActive: Boolean(volumetricCloudsRef.current?.composite?.enabled),
+            });
+          }
+        } catch {}
+      }
     };
+
+    let smoothedFps = 60;
+    let lastAtmoUpdateMs = 0;
+    let lastTelemetryEmitMs = 0;
+
+    if (webglCheck.hasWebgl2) {
+      volumetricCloudsRef.current = createVolumetricCloudStage(viewer, initialPreset.cloudTextureScale);
+      if (volumetricCloudsRef.current && cloudMaskCanvasRef.current) {
+        volumetricCloudsRef.current.setEumetsatMaskFromCanvas(cloudMaskCanvasRef.current);
+      }
+    }
 
     viewer.scene.preRender.addEventListener(onPreRenderAnim);
 
@@ -1249,11 +1399,31 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       canvas.removeEventListener('pointerdown', markInteraction);
       canvas.removeEventListener('wheel', markInteraction);
       window.removeEventListener('pointerup', endInteraction);
-      viewer.scene.renderError.removeEventListener(onSceneRenderError);
-      viewer.scene.preRender.removeEventListener(onPreRenderAnim);
-      viewer.camera.moveEnd.removeEventListener(emitCameraBounds);
+      if (!viewer.isDestroyed()) {
+        try {
+          viewer.scene.renderError.removeEventListener(onSceneRenderError);
+          viewer.scene.preRender.removeEventListener(onPreRenderAnim);
+          viewer.camera.moveEnd.removeEventListener(emitCameraBounds);
+        } catch {}
+      }
+      try {
+        volumetricCloudsRef.current?.destroy();
+      } catch {}
+      volumetricCloudsRef.current = null;
+      try {
+        destroyTerrainCitiesState(viewer, terrainCitiesRef.current);
+      } catch {}
+      if (heatmapImageryLayerRef.current && !viewer.isDestroyed()) {
+        try {
+          viewer.imageryLayers.remove(heatmapImageryLayerRef.current);
+        } catch {}
+      }
+      heatmapImageryLayerRef.current = null;
+      replayEntityRef.current = null;
       if (handlerRef.current) {
-        handlerRef.current.destroy();
+        try {
+          handlerRef.current.destroy();
+        } catch {}
         handlerRef.current = null;
       }
       if (rainPostProcessRef.current && !viewer.isDestroyed()) {
@@ -1287,19 +1457,25 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       selectedAircraftTrackRef.current = null;
       aircraftBillboardsRef.current = null;
       satelliteBillboardsRef.current = null;
-      if (satelliteTracksSourceRef.current) {
-        viewer.dataSources.remove(satelliteTracksSourceRef.current, true);
-        satelliteTracksSourceRef.current = null;
+      if (!viewer.isDestroyed()) {
+        try {
+          if (satelliteTracksSourceRef.current) {
+            viewer.dataSources.remove(satelliteTracksSourceRef.current, true);
+          }
+          if (userNavSourceRef.current) {
+            viewer.dataSources.remove(userNavSourceRef.current, true);
+          }
+          if (seaportsSourceRef.current) {
+            viewer.dataSources.remove(seaportsSourceRef.current, true);
+          }
+        } catch {}
       }
-      if (userNavSourceRef.current) {
-        viewer.dataSources.remove(userNavSourceRef.current, true);
-        userNavSourceRef.current = null;
-      }
-      if (seaportsSourceRef.current) {
-        viewer.dataSources.remove(seaportsSourceRef.current, true);
-        seaportsSourceRef.current = null;
-      }
-      viewer.destroy();
+      satelliteTracksSourceRef.current = null;
+      userNavSourceRef.current = null;
+      seaportsSourceRef.current = null;
+      try {
+        if (!viewer.isDestroyed()) viewer.destroy();
+      } catch {}
     };
   }, [viewerResetCounter]);
 
@@ -1312,7 +1488,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
 
   // Switch to photographic satellite ground in Cockpit View and restore user basemap on exit
   useEffect(() => {
-    if (viewerRef.current) {
+    if (viewerRef.current && !viewerRef.current.isDestroyed()) {
       applyImageryLayers(viewerRef.current, surfaceMode);
     }
   }, [surfaceMode]);
@@ -1320,7 +1496,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   // Handle camera fly-to on targetLocation changes (suppressed while locked inside Cockpit View)
   useEffect(() => {
     if (cockpitAircraftRef.current) return;
-    if (viewerRef.current && targetLocation) {
+    if (viewerRef.current && !viewerRef.current.isDestroyed() && targetLocation) {
       const [lon, lat] = targetLocation.center;
       const zoom = targetLocation.zoom ?? 4.5;
       const height = Math.max(1_000, 20_000_000 / Math.pow(2, zoom - 1));
@@ -1334,7 +1510,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   // Synchronize Sovereign Boundaries
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.isDestroyed()) return;
 
     const boundariesEnabled = layers.find((l) => l.id === 'country-boundaries')?.enabled ?? true;
 
@@ -1405,7 +1581,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     const viewer = viewerRef.current;
     const railOn = layers.find((layer) => layer.id === 'railway-infrastructure')?.enabled ?? false;
     const busOn = layers.find((layer) => layer.id === 'bus-stops')?.enabled ?? false;
-    if (!viewer || !transitFeatures || (!railOn && !busOn)) return;
+    if (!viewer || viewer.isDestroyed() || !transitFeatures || (!railOn && !busOn)) return;
     let active = true;
     let source: GeoJsonDataSource | null = null;
     const collection = { ...transitFeatures, features: transitFeatures.features.filter((feature) => feature.properties.kind === 'bus_stop' ? busOn : railOn) };
@@ -1479,7 +1655,24 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     }
 
     let cancelled = false;
-    void loadCloudImage(cloudFrame).then(async ({ url }) => {
+    void loadCloudImage(cloudFrame).then(async ({ url, pixels }) => {
+      if (cancelled || viewer.isDestroyed()) return;
+      try {
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = pixels.width;
+        rawCanvas.height = pixels.height;
+        const rCtx = rawCanvas.getContext('2d');
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = 128;
+        maskCanvas.height = 64;
+        const mCtx = maskCanvas.getContext('2d');
+        if (rCtx && mCtx) {
+          rCtx.putImageData(pixels, 0, 0);
+          mCtx.drawImage(rawCanvas, 0, 0, maskCanvas.width, maskCanvas.height);
+          cloudMaskCanvasRef.current = maskCanvas;
+          volumetricCloudsRef.current?.setEumetsatMaskFromCanvas(maskCanvas);
+        }
+      } catch {}
       const provider = await SingleTileImageryProvider.fromUrl(url, {
         credit: 'Contains modified EUMETSAT / multimission infrared data ' + cloudFrame.utcIso.slice(0, 4),
       });
@@ -1558,7 +1751,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   // Synchronize Multi-Domain 3D Entities
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.isDestroyed()) return;
 
     if (streamCancelRef.current) {
       streamCancelRef.current();
@@ -2387,7 +2580,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.isDestroyed()) return;
     if (selectedAircraftTrackRef.current) viewer.entities.remove(selectedAircraftTrackRef.current);
     selectedAircraftTrackRef.current = null;
     if (selectedTrack && selectedTrack.length > 1) {
@@ -2407,10 +2600,170 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     viewer.scene.requestRender();
   }, [selectedTrack]);
 
+  // Apply adaptive rendering quality profile, terrain/bathymetry, OSM Buildings, and elevation contours
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed() || webglStatus !== 'ready') return;
+
+    const preset = getQualitySettings(qualityProfile, isMobileRef.current, isSoftwareRendererRef.current);
+    viewer.resolutionScale = preset.resolutionScale;
+    const isWebgl2 = Boolean((viewer.scene as any).context?.webgl2);
+    viewer.scene.msaaSamples = isWebgl2 ? preset.msaaSamples : 1;
+    viewer.scene.globe.maximumScreenSpaceError = preset.maximumScreenSpaceError;
+
+    void syncOsmBuildings(
+      viewer,
+      terrainCitiesRef.current,
+      Boolean(osmBuildingsEnabled && preset.enableOsmBuildings),
+      basemapMode,
+    );
+    void syncTerrainAndBathymetry(
+      viewer,
+      terrainCitiesRef.current,
+      Boolean(bathymetryEnabled || basemapMode === 'oceanic'),
+      (msg) => setSurfaceNotice(msg),
+    );
+    applyElevationContourMaterial(viewer, Boolean(contoursEnabled));
+
+    try {
+      const carto = viewer.camera.positionCartographic;
+      const altMeters = Number.isFinite(carto?.height) ? Math.max(5, carto.height) : 12_000_000;
+      const latDeg = carto ? CesiumMath.toDegrees(carto.latitude) : 20;
+      const lonDeg = carto ? CesiumMath.toDegrees(carto.longitude) : 0;
+      applyContinuousAtmosphere(viewer, altMeters, preset, sunTimeMode, latDeg, lonDeg, Boolean(cockpitAircraftRef.current));
+      applyTerrainShadows(viewer, preset.enableShadows, altMeters, Boolean(cockpitAircraftRef.current));
+    } catch {}
+    viewer.scene.requestRender();
+  }, [
+    qualityProfile,
+    sunTimeMode,
+    osmBuildingsEnabled,
+    bathymetryEnabled,
+    contoursEnabled,
+    basemapMode,
+    webglStatus,
+    viewerResetCounter,
+  ]);
+
+  // Deterministic Global Observation Density Heatmap (DERIVED 2° bin visualization)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed() || webglStatus !== 'ready') return;
+
+    const seq = ++heatmapBuildSeqRef.current;
+    const enabled = layers.find((l) => l.id === 'density-heatmap')?.enabled ?? false;
+    if (!enabled) {
+      if (heatmapImageryLayerRef.current && viewer.imageryLayers.contains(heatmapImageryLayerRef.current)) {
+        try {
+          viewer.imageryLayers.remove(heatmapImageryLayerRef.current);
+        } catch {}
+      }
+      heatmapImageryLayerRef.current = null;
+      viewer.scene.requestRender();
+      return;
+    }
+
+    const points: DensityPoint[] = [];
+    for (const a of aircraft) {
+      if (Number.isFinite(a.latitude) && Number.isFinite(a.longitude)) {
+        points.push({ latitude: a.latitude!, longitude: a.longitude!, weight: 1 });
+      }
+    }
+    for (const v of vessels) {
+      if (Number.isFinite(v.latitude) && Number.isFinite(v.longitude)) {
+        points.push({ latitude: v.latitude!, longitude: v.longitude!, weight: 1.4 });
+      }
+    }
+    for (const t of transitVehicles) {
+      if (Number.isFinite(t.latitude) && Number.isFinite(t.longitude)) {
+        points.push({ latitude: t.latitude, longitude: t.longitude, weight: 1.5 });
+      }
+    }
+    for (const f of thermalEvents) {
+      if (Number.isFinite(f.latitude) && Number.isFinite(f.longitude)) {
+        points.push({ latitude: f.latitude, longitude: f.longitude, weight: 2.0 });
+      }
+    }
+    for (const e of naturalEvents) {
+      const pt = e.point || e.coordinates || e.geometry?.coordinates;
+      if (Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])) {
+        points.push({ latitude: pt[1], longitude: pt[0], weight: 1.8 });
+      }
+    }
+
+    const result = buildObservationDensityHeatmap(points);
+    if (!result) return;
+
+    let cancelled = false;
+    void createDensityHeatmapProvider(result)
+      .then((provider) => {
+        if (cancelled || seq !== heatmapBuildSeqRef.current || viewer.isDestroyed()) return;
+        const previous = heatmapImageryLayerRef.current;
+        const next = viewer.imageryLayers.addImageryProvider(provider);
+        next.alpha = 0.65;
+        heatmapImageryLayerRef.current = next;
+        if (previous && previous !== next && viewer.imageryLayers.contains(previous)) {
+          viewer.imageryLayers.remove(previous);
+        }
+        viewer.scene.requestRender();
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [layers, aircraft, vessels, transitVehicles, thermalEvents, naturalEvents, basemapGeneration, webglStatus]);
+
+  // Historical Observation Replay Cursor Beacon (DERIVED playback along recorded points)
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed() || webglStatus !== 'ready') return;
+
+    if (replayEntityRef.current) {
+      try {
+        viewer.entities.remove(replayEntityRef.current);
+      } catch {}
+      replayEntityRef.current = null;
+    }
+
+    if (replayPoint && Number.isFinite(replayPoint.latitude) && Number.isFinite(replayPoint.longitude)) {
+      replayEntityRef.current = viewer.entities.add({
+        name: replayPoint.label || 'Historical Observation Replay Cursor',
+        position: Cartesian3.fromDegrees(
+          replayPoint.longitude,
+          replayPoint.latitude,
+          Math.max(50, replayPoint.altitudeMeters ?? 150),
+        ),
+        point: {
+          pixelSize: 13,
+          color: Color.fromCssColorString('#facc15'),
+          outlineColor: Color.fromCssColorString('#06b6d4'),
+          outlineWidth: 3,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        },
+        label: replayPoint.label
+          ? {
+              text: replayPoint.label,
+              font: 'bold 11px "JetBrains Mono", monospace',
+              fillColor: Color.fromCssColorString('#facc15'),
+              outlineColor: Color.BLACK,
+              outlineWidth: 3,
+              style: LabelStyle.FILL_AND_OUTLINE,
+              showBackground: true,
+              backgroundColor: Color.fromCssColorString('rgba(5, 8, 16, 0.88)'),
+              pixelOffset: new Cartesian2(0, -18),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY,
+            }
+          : undefined,
+      });
+    }
+    viewer.scene.requestRender();
+  }, [replayPoint, webglStatus]);
+
   // Update only the selected icon and its orbit path; do not rebuild thousands of entities on every click.
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.isDestroyed()) return;
 
     const previous = selectedHighlightRef.current;
     if (previous) {
@@ -2508,6 +2861,16 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
               },
             });
           });
+
+          // 2b. Theoretical LOS Horizon Footprint, Nadir Beam & Viewing Cone (DERIVED geometry)
+          addSatelliteCoverageEntities(
+            tracksDs,
+            satData?.canonical_name || 'Satellite',
+            lon,
+            lat,
+            altKm,
+            '#00e5ff',
+          );
 
           // 3. Focus camera directly onto the satellite in space
           const satPos = Cartesian3.fromDegrees(lon, lat, altMeters);
@@ -2644,7 +3007,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   useEffect(() => {
     if (cockpitAircraftRef.current) return;
     const viewer = viewerRef.current;
-    if (!viewer || !selectedPlace) return;
+    if (!viewer || viewer.isDestroyed() || !selectedPlace) return;
     viewer.camera.flyTo({
       destination: Cartesian3.fromDegrees(selectedPlace.longitude, selectedPlace.latitude, 650),
       orientation: {
@@ -2660,7 +3023,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   useEffect(() => {
     const viewer = viewerRef.current;
     const navDs = userNavSourceRef.current;
-    if (!viewer || !navDs) return;
+    if (!viewer || viewer.isDestroyed() || !navDs) return;
 
     if (!userNavState || !userNavState.isActive) {
       navDs.entities.removeAll();

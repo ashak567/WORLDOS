@@ -16,7 +16,8 @@ export type LayerId =
   | 'thermal-fires'
   | 'weather-radar'
   | 'wind-streamlines'
-  | 'live-clouds';
+  | 'live-clouds'
+  | 'density-heatmap';
 
 export type LayerCategory =
   | 'geography'
@@ -230,6 +231,18 @@ export const INITIAL_LAYERS: LayerDefinition[] = [
     enabled: true,
     count: 1,
     truthClass: 'OBSERVED',
+    loading: false,
+  },
+  {
+    id: 'density-heatmap',
+    name: 'Global Activity Density Heatmap',
+    category: 'geography',
+    description: 'Deterministic 2° binned spatial density visualization aggregated from currently tracked flights, ships, transit vehicles, wildfires, and seismic events.',
+    source: 'WORLDOS Aggregated Observations (2° Grid)',
+    color: '#fbbf24', // Amber Density
+    enabled: false,
+    count: 0,
+    truthClass: 'DERIVED',
     loading: false,
   },
 ];
