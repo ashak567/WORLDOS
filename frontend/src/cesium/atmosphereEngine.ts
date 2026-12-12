@@ -175,17 +175,29 @@ export function getAtmosphereRegime(cameraAltMeters: number): AtmosphereRegime {
   return 'SURFACE';
 }
 
-export function computeJulianDateForSunMode(mode: SunTimeOfDayMode, lonDeg: number): JulianDate {
+export function computeJulianDateForSunMode(
+  mode: SunTimeOfDayMode,
+  lonDeg: number,
+  latDeg = 20,
+): JulianDate {
   const now = new Date();
   if (mode === 'live') {
     return JulianDate.fromDate(now);
   }
+  // Approximate seasonal solar declination so sunrise/golden-hour/sunset track daylight hours across latitudes
+  const startOfYear = Date.UTC(now.getUTCFullYear(), 0, 1);
+  const dayOfYear = Math.floor((now.getTime() - startOfYear) / 86_400_000) + 1;
+  const declRad = CesiumMath.toRadians(23.44 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81)));
+  const clampedLatRad = CesiumMath.toRadians(clamp(latDeg, -62, 62));
+  const cosHourAngle = clamp(-Math.tan(clampedLatRad) * Math.tan(declRad), -0.88, 0.88);
+  const halfDayHours = CesiumMath.toDegrees(Math.acos(cosHourAngle)) / 15;
+
   const targetLocalHour: Record<Exclude<SunTimeOfDayMode, 'live'>, number> = {
-    sunrise: 6.15,
-    daylight: 12.2,
-    'golden-hour': 17.35,
-    sunset: 18.2,
-    twilight: 18.85,
+    sunrise: 12.0 - halfDayHours * 0.92,
+    daylight: 12.15,
+    'golden-hour': 12.0 + halfDayHours * 0.82,
+    sunset: 12.0 + halfDayHours * 0.96,
+    twilight: 12.0 + Math.min(11.5, halfDayHours * 1.07),
     night: 0.0,
   };
   const utcHours = ((targetLocalHour[mode] - lonDeg / 15) % 24 + 24) % 24;
@@ -236,8 +248,8 @@ export function applyContinuousAtmosphere(
   const globe = scene.globe;
 
   const julian = isCockpit
-    ? computeJulianDateForSunMode('daylight', lonDeg)
-    : computeJulianDateForSunMode(timeMode, lonDeg);
+    ? computeJulianDateForSunMode('daylight', lonDeg, latDeg)
+    : computeJulianDateForSunMode(timeMode, lonDeg, latDeg);
   viewer.clock.currentTime = julian;
   viewer.clock.shouldAnimate = false;
 

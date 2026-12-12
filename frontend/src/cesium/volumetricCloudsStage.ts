@@ -96,9 +96,10 @@ float sampleCloudDensity(vec3 worldPos) {
   vec3 windDir = normalize(east * 0.85 + north * 0.52);
 
   float evo = u_time * 0.035;
+  vec3 macroDomain = scaledNormal * (u_cloudScale * 0.18) + windDir * (u_windOffset * 0.4);
   vec3 domain = scaledNormal * u_cloudScale + windDir * u_windOffset;
 
-  float weather = smoothstep(0.28, 0.72, valueNoise(domain * 0.34 + vec3(17.0, 31.0, 11.0)));
+  float weather = smoothstep(0.28, 0.72, valueNoise(macroDomain + vec3(17.0, 31.0, 11.0)));
   float satMask = sampleSynopticMask(scaledNormal);
   float combinedWeather = mix(weather, max(weather * 0.55, satMask), 0.50);
 
@@ -110,13 +111,13 @@ float sampleCloudDensity(vec3 worldPos) {
   float shapedH = (hNorm - localBottom) / max(localTop - localBottom, 0.001);
   float vertEnv = smoothstep(0.0, 0.14, shapedH) * (1.0 - smoothstep(0.68, 1.0, shapedH));
 
-  float rawNoise = cloudFbm(domain + scaledNormal * (hNorm * 1.15), evo);
+  float rawNoise = cloudFbm(domain + scaledNormal * (hNorm * 3.4), evo);
   float noiseVal = smoothstep(0.30, 0.70, rawNoise);
   float localCov = clamp(u_coverage * mix(0.75, 1.40, satMask), 0.25, 0.92);
   float thresh = mix(0.62, 0.28, localCov);
   float body = smoothstep(thresh, thresh + 0.22, noiseVal);
-  float detailErode = valueNoise(domain * 7.3 + 29.0);
-  body = clamp(body - (1.0 - detailErode) * 0.16 * (1.0 - body), 0.0, 1.0);
+  float detailErode = valueNoise(domain * 5.6 + 29.0);
+  body = clamp(body - (1.0 - detailErode) * 0.18 * (1.0 - body), 0.0, 1.0);
   return body * vertEnv * u_density;
 }
 
@@ -331,7 +332,7 @@ export function createVolumetricCloudStage(
         u_thickness: thickness,
         u_coverage: () => coverage,
         u_density: 1.0,
-        u_cloudScale: 48.0,
+        u_cloudScale: 240.0,
         u_windOffset: () => windOffset,
         u_time: () => (performance.now() - startMs) * 0.001,
         u_altitudeFade: () => activeFade,
