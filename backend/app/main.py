@@ -169,7 +169,7 @@ from .simulation import (
 from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
 from .transit import fetch_transit_infrastructure, realtime_feed_catalog, refresh_transit_feeds, transit_enabled
-from .ingestion.gtfs_realtime import FEED_BY_ID, POLL_SECONDS
+from .ingestion.gtfs_realtime import FEED_BY_ID
 from .places import (
     PlaceCategory,
     get_aerial_view_video,
@@ -231,7 +231,7 @@ async def lifespan(_app: FastAPI):
         asyncio.create_task(_scheduled_ingestion("AISStream", ingest_maritime_vessels, lambda: get_aisstream_settings().is_configured, 5 * 60)),
         asyncio.create_task(_scheduled_ingestion("NASA FIRMS", ingest_thermal_anomalies, lambda: get_firms_settings().is_configured, 15 * 60)),
         asyncio.create_task(_scheduled_ingestion("CelesTrak catalog cache", refresh_satellite_catalog_cache, lambda: True, 6 * 60 * 60)),
-        asyncio.create_task(_scheduled_ingestion("GTFS-Realtime", refresh_transit_feeds, transit_enabled, POLL_SECONDS)),
+        asyncio.create_task(_scheduled_ingestion("GTFS-Realtime", refresh_transit_feeds, transit_enabled, 30)),
     ]
     try:
         yield
