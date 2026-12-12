@@ -1289,7 +1289,8 @@ export type TransitFeedHealth = {
   documentation_url: string; attribution: string; license_url: string; center: [number, number];
   status: 'fresh' | 'stale' | 'partial' | 'unavailable'; count: number; stale_count: number;
   unknown_fix_time_count: number; expired_count: number; rejected_count: number;
-  retrieved_at: string | null; next_attempt_at: string | null; error: string | null;
+  latest_observed_at?: string | null; retrieved_at: string | null; next_attempt_at: string | null; error: string | null;
+  limitations?: string;
 };
 
 export type TransitResponse = {
@@ -1300,6 +1301,105 @@ export type TransitResponse = {
 export async function fetchTransitVehicles(signal?: AbortSignal): Promise<TransitResponse> {
   const response = await fetch(`${apiBase}/transit/vehicles`, { signal });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail || 'Transit positions unavailable');
+  return response.json();
+}
+
+export type JourneyStopStatus = 'completed' | 'upcoming' | 'delayed' | 'cancelled' | 'skipped' | 'unknown';
+
+export type JourneyStop = {
+  sequence: number;
+  stop_id?: string | null;
+  stop_name: string;
+  city_or_municipality?: string | null;
+  state_or_region?: string | null;
+  country?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  scheduled_arrival?: string | null;
+  actual_arrival?: string | null;
+  estimated_arrival?: string | null;
+  scheduled_departure?: string | null;
+  actual_departure?: string | null;
+  estimated_departure?: string | null;
+  status: JourneyStopStatus;
+  delay_seconds?: number | null;
+  track_or_platform?: string | null;
+};
+
+export type TransportJourney = {
+  id: string;
+  mode: 'train' | 'bus' | 'ship';
+  vehicle_id: string;
+  operator: string;
+  service_number?: string | null;
+  route_id?: string | null;
+  route_name?: string | null;
+  trip_id?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  bearing?: number | null;
+  speed_mps?: number | null;
+  observed_at?: string | null;
+  retrieved_at?: string | null;
+  source_name: string;
+  freshness: string;
+  truth_class: TruthClass;
+  origin?: string | null;
+  destination?: string | null;
+  scheduled_departure?: string | null;
+  actual_departure?: string | null;
+  estimated_departure?: string | null;
+  scheduled_arrival?: string | null;
+  actual_arrival?: string | null;
+  estimated_arrival?: string | null;
+  journey_status: string;
+  stops: JourneyStop[];
+  observed_track: Array<{ observed_at?: string; latitude: number; longitude: number; sog_knots?: number; cog_degrees?: number }>;
+  schedule_source_name?: string | null;
+  schedule_source_url?: string | null;
+  unknown_fields: string[];
+  limitations: string[];
+};
+
+export async function fetchTransportJourney(
+  mode: 'train' | 'bus' | 'ship',
+  id: string,
+  signal?: AbortSignal,
+): Promise<TransportJourney> {
+  const params = new URLSearchParams({ mode, id });
+  const response = await fetch(`${apiBase}/transport/journey?${params}`, { signal });
+  if (!response.ok) {
+    throw new Error((await response.json().catch(() => null))?.detail || `Journey unavailable (${response.status})`);
+  }
+  return response.json();
+}
+
+export type IndiaOperatorStatus = {
+  id: string;
+  operator: string;
+  scope: string;
+  mode: 'train' | 'bus';
+  access_status: 'configured' | 'authorization_required' | 'credentials_required' | 'agreement_required';
+  available: boolean;
+  vehicle_count: number;
+  position_type: 'gps' | 'station_events' | 'mixed';
+  provider_to_contact: string;
+  agreement_required: string;
+  required_env_vars: string[];
+  documentation_url: string;
+  limitation_note: string;
+};
+
+export type IndiaTransitStatusResponse = {
+  country: 'IN';
+  as_of: string;
+  live_authorized_feeds: number;
+  operators: IndiaOperatorStatus[];
+};
+
+export async function fetchIndiaTransitStatus(signal?: AbortSignal): Promise<IndiaTransitStatusResponse> {
+  const response = await fetch(`${apiBase}/transit/india/status`, { signal });
+  if (!response.ok) throw new Error(`India transit status unavailable (${response.status})`);
   return response.json();
 }
 

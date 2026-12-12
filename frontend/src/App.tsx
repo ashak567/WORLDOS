@@ -44,6 +44,11 @@ import {
 } from './api';
 import { BasemapMode, INITIAL_LAYERS, LayerDefinition, LayerId } from './types/layers';
 import { SelectedItemPayload } from './types/layers';
+import {
+  AtmosphereTelemetry,
+  GraphicsQualityProfile,
+  SunTimeOfDayMode,
+} from './cesium/atmosphereEngine';
 import { GlobeEngine3D } from './components/GlobeEngine3D';
 import { HudBar } from './components/HudBar';
 import { LayerDock } from './components/LayerDock';
@@ -146,6 +151,13 @@ export default function App() {
   const transitLiveOn = layers.some((layer) => (layer.id === 'live-trains' || layer.id === 'live-buses') && layer.enabled);
   const transitInfrastructureOn = layers.some((layer) => (layer.id === 'railway-infrastructure' || layer.id === 'bus-stops') && layer.enabled);
   const [selectedTrack, setSelectedTrack] = useState<AircraftTrackPoint[] | null>(null);
+  const [qualityProfile, setQualityProfile] = useState<GraphicsQualityProfile>('high');
+  const [sunTimeMode, setSunTimeMode] = useState<SunTimeOfDayMode>('live');
+  const [osmBuildingsEnabled, setOsmBuildingsEnabled] = useState<boolean>(true);
+  const [bathymetryEnabled, setBathymetryEnabled] = useState<boolean>(false);
+  const [contoursEnabled, setContoursEnabled] = useState<boolean>(false);
+  const [atmosphereTelemetry, setAtmosphereTelemetry] = useState<AtmosphereTelemetry | null>(null);
+  const [replayPoint, setReplayPoint] = useState<{ latitude: number; longitude: number; altitudeMeters?: number; label?: string } | null>(null);
 
   // UI state
   const [selectedItem, setSelectedItem] = useState<SelectedItemPayload | null>(null);
@@ -368,6 +380,17 @@ export default function App() {
         if (l.id === 'space-satellites') return { ...l, count: visibleSatellites.length };
         if (l.id === 'surveillance-cameras') return { ...l, count: cameras.length };
         if (l.id === 'thermal-fires') return { ...l, count: thermalEvents.length };
+        if (l.id === 'density-heatmap') {
+          return {
+            ...l,
+            count:
+              aircraft.length +
+              vessels.length +
+              (liveTransit?.vehicles.length ?? 0) +
+              thermalEvents.length +
+              naturalEvents.length,
+          };
+        }
         return l;
       })
     );
@@ -382,6 +405,7 @@ export default function App() {
     visibleSatellites,
     cameras,
     thermalEvents,
+    liveTransit,
   ]);
 
   // Initial load of global geometries and multi-domain feeds
@@ -509,7 +533,7 @@ export default function App() {
           const feeds = data.feeds.filter((f) => f.mode === mode);
           const statuses = feeds.map((f) => f.status);
           const feedStatus = statuses.every((s) => s === 'fresh') ? 'fresh' : statuses.every((s) => s === 'unavailable') ? 'unavailable' : statuses.every((s) => s === 'stale') ? 'stale' : 'partial';
-          const retrieved = feeds.map((f) => f.retrieved_at).filter((value): value is string => value !== null).sort();
+          const retrieved = feeds.map((f) => f.latest_observed_at || f.retrieved_at).filter((value): value is string => Boolean(value)).sort();
           return { ...layer, loading: false, count: data.vehicles.filter((v) => v.mode === mode).length, feedStatus, lastUpdated: retrieved.at(-1), error: feedStatus === 'unavailable' ? 'No current operator positions; see feed coverage.' : undefined };
         }));
         setSelectedItem((selected) => selected?.type === 'transit' ? (() => {
@@ -531,24 +555,31 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    const refreshSnapshots = async () => {
-      const [aircraftResult, vesselResult, fireResult] = await Promise.allSettled([
-        fetchAircraftStates(undefined, 20_000),
-        fetchMaritimeVessels(undefined, 1000),
-        fetchThermalEvents(undefined, 1000),
-      ]);
-      if (!mounted) return;
-      if (aircraftResult.status === 'fulfilled') {
-        setAircraft(aircraftResult.value);
-        setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraftResult.value.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
-      }
-      if (vesselResult.status === 'fulfilled') {
-        setVessels(vesselResult.value);
-        setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vesselResult.value.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
-      }
-      if (fireResult.status === 'fulfilled') setThermalEvents(fireResult.value);
+    const refreshSnapshots = () => {
+      fetchAircraftStates(undefined, 20_000)
+        .then((rows) => {
+          if (!mounted) return;
+          setAircraft(rows);
+          setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
+        })
+        .catch(() => {});
+
+      fetchMaritimeVessels(undefined, 1000)
+        .then((rows) => {
+          if (!mounted) return;
+          setVessels(rows);
+          setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
+        })
+        .catch(() => {});
+
+      fetchThermalEvents(undefined, 1000)
+        .then((rows) => {
+          if (mounted) setThermalEvents(rows);
+        })
+        .catch(() => {});
     };
-    const interval = setInterval(() => { void refreshSnapshots(); }, 15_000);
+    refreshSnapshots();
+    const interval = setInterval(refreshSnapshots, 15_000);
     return () => { mounted = false; clearInterval(interval); };
   }, []);
 
@@ -579,16 +610,21 @@ export default function App() {
 
   // Refresh propagated positions from current orbital elements; the backend caches provider data.
   useEffect(() => {
+    let mounted = true;
     const refreshSatellites = () => {
       fetchSatellites(20_000)
         .then((states) => {
+          if (!mounted) return;
           setSatellites(states);
           setLayers((prev) => withSatelliteFeedHealth(prev, states));
         })
-        .catch(() => setLayers((prev) => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable')));
+        .catch(() => {
+          if (mounted) setLayers((prev) => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable'));
+        });
     };
+    refreshSatellites();
     const interval = setInterval(refreshSatellites, 15_000);
-    return () => clearInterval(interval);
+    return () => { mounted = false; clearInterval(interval); };
   }, []);
 
   // Handle entity selection and automatic historical track lookup
@@ -872,6 +908,17 @@ export default function App() {
           infraCount={infrastructure.length}
           cameras={cameras}
           onJumpToCamera={handleJumpToCamera}
+          qualityProfile={qualityProfile}
+          onChangeQualityProfile={setQualityProfile}
+          sunTimeMode={sunTimeMode}
+          onChangeSunTimeMode={setSunTimeMode}
+          osmBuildingsEnabled={osmBuildingsEnabled}
+          onToggleOsmBuildings={() => setOsmBuildingsEnabled((prev) => !prev)}
+          bathymetryEnabled={bathymetryEnabled}
+          onToggleBathymetry={() => setBathymetryEnabled((prev) => !prev)}
+          contoursEnabled={contoursEnabled}
+          onToggleContours={() => setContoursEnabled((prev) => !prev)}
+          atmosphereTelemetry={atmosphereTelemetry}
         />
       )}
 
@@ -912,6 +959,13 @@ export default function App() {
           cloudFrame={activeCloudFrame}
           onCloudTileErrorChange={setCloudTileErrorCount}
           onCockpitCloudEstimate={setCockpitCloudEstimate}
+          qualityProfile={qualityProfile}
+          sunTimeMode={sunTimeMode}
+          osmBuildingsEnabled={osmBuildingsEnabled}
+          bathymetryEnabled={bathymetryEnabled}
+          contoursEnabled={contoursEnabled}
+          replayPoint={replayPoint}
+          onAtmosphereTelemetry={setAtmosphereTelemetry}
           cockpitAircraft={cockpitAircraft}
           onExitCockpit={handleExitCockpit}
           onViewportChange={handleViewportChange}
@@ -1016,9 +1070,11 @@ export default function App() {
         <EntityDetailsPanel
           selectedItem={selectedItem}
           track={selectedTrack}
+          onReplayPointChange={setReplayPoint}
           onClose={() => {
             setSelectedItem(null);
             setSelectedTrack(null);
+            setReplayPoint(null);
           }}
           onEnterCockpit={(aircraft) => {
             setCockpitAircraft(aircraft);

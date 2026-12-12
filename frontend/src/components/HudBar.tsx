@@ -2,6 +2,11 @@ import React, { useEffect, useState, useRef } from 'react';
 import { BoundingBox, CameraEntity } from '../api';
 import { BasemapMode } from '../types/layers';
 import {
+  AtmosphereTelemetry,
+  GraphicsQualityProfile,
+  SunTimeOfDayMode,
+} from '../cesium/atmosphereEngine';
+import {
   Search,
   Activity,
   Layers,
@@ -19,6 +24,8 @@ import {
   Navigation,
   Mic,
   Map,
+  Sun,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface HudBarProps {
@@ -49,6 +56,17 @@ interface HudBarProps {
   infraCount: number;
   cameras?: CameraEntity[];
   onJumpToCamera?: (camera: CameraEntity) => void;
+  qualityProfile?: GraphicsQualityProfile;
+  onChangeQualityProfile?: (profile: GraphicsQualityProfile) => void;
+  sunTimeMode?: SunTimeOfDayMode;
+  onChangeSunTimeMode?: (mode: SunTimeOfDayMode) => void;
+  osmBuildingsEnabled?: boolean;
+  onToggleOsmBuildings?: () => void;
+  bathymetryEnabled?: boolean;
+  onToggleBathymetry?: () => void;
+  contoursEnabled?: boolean;
+  onToggleContours?: () => void;
+  atmosphereTelemetry?: AtmosphereTelemetry | null;
 }
 
 export const HudBar: React.FC<HudBarProps> = ({
@@ -79,15 +97,28 @@ export const HudBar: React.FC<HudBarProps> = ({
   infraCount,
   cameras = [],
   onJumpToCamera,
+  qualityProfile = 'high',
+  onChangeQualityProfile,
+  sunTimeMode = 'live',
+  onChangeSunTimeMode,
+  osmBuildingsEnabled = true,
+  onToggleOsmBuildings,
+  bathymetryEnabled = false,
+  onToggleBathymetry,
+  contoursEnabled = false,
+  onToggleContours,
+  atmosphereTelemetry = null,
 }) => {
   const [utcTime, setUtcTime] = useState<string>('');
   const [isCameraMenuOpen, setIsCameraMenuOpen] = useState(false);
   const [isBasemapMenuOpen, setIsBasemapMenuOpen] = useState(false);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [isAtmoMenuOpen, setIsAtmoMenuOpen] = useState(false);
 
   const cameraMenuRef = useRef<HTMLDivElement>(null);
   const basemapMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const atmoMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const updateClock = () => {
@@ -111,6 +142,9 @@ export const HudBar: React.FC<HudBarProps> = ({
       }
       if (toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
         setIsToolsMenuOpen(false);
+      }
+      if (atmoMenuRef.current && !atmoMenuRef.current.contains(target)) {
+        setIsAtmoMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -376,6 +410,104 @@ export const HudBar: React.FC<HudBarProps> = ({
           <span>NAVIGATION</span>
           {isNavActive && <span className="street-cam-badge" style={{ background: 'var(--cy)', color: '#000' }}>ON</span>}
         </button>
+
+        {/* Atmosphere, Solar Lighting & 3D Terrain Quality Dropdown */}
+        <div className="hud-dropdown-wrapper" ref={atmoMenuRef} onPointerDown={(e) => e.stopPropagation()}>
+          <button
+            className={`hud-btn ${isAtmoMenuOpen ? 'active' : ''}`}
+            onClick={() => setIsAtmoMenuOpen((prev) => !prev)}
+            title="Configure 3D Earth atmosphere, volumetric clouds, time-of-day sunlight, and terrain quality"
+            aria-expanded={isAtmoMenuOpen}
+          >
+            <Sun size={13} color="#38bdf8" />
+            <span>EARTH 3D</span>
+            <ChevronDown size={11} />
+          </button>
+
+          {isAtmoMenuOpen && (
+            <div className="hud-custom-dropdown-menu align-right" style={{ minWidth: '305px', padding: '10px' }}>
+              <div className="hud-dropdown-menu-header">PLANETARY ATMOSPHERE &amp; 3D TERRAIN</div>
+
+              {atmosphereTelemetry && (
+                <div className="atmo-telemetry-strip">
+                  <span>{atmosphereTelemetry.regime}</span>
+                  <span>ALT {atmosphereTelemetry.cameraAltKm.toLocaleString()} km</span>
+                  <span>SUN {atmosphereTelemetry.solarElevationDeg.toFixed(0)}°</span>
+                  <span>{atmosphereTelemetry.fps} FPS</span>
+                </div>
+              )}
+
+              <div className="atmo-section-label">
+                <SlidersHorizontal size={11} /> RENDER QUALITY ({qualityProfile.toUpperCase()})
+              </div>
+              <div className="atmo-pill-grid">
+                {(['ultra', 'high', 'medium', 'low', 'off'] as GraphicsQualityProfile[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`atmo-pill-btn ${qualityProfile === mode ? 'active' : ''}`}
+                    onClick={() => onChangeQualityProfile?.(mode)}
+                  >
+                    {mode.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
+              <div className="atmo-section-label" style={{ marginTop: 10 }}>
+                <Sun size={11} /> SOLAR LIGHTING TIME OF DAY
+              </div>
+              <div className="atmo-pill-grid">
+                {(
+                  [
+                    ['live', 'LIVE'],
+                    ['sunrise', 'SUNRISE'],
+                    ['daylight', 'DAY'],
+                    ['golden-hour', 'GOLDEN'],
+                    ['sunset', 'SUNSET'],
+                    ['twilight', 'TWILIGHT'],
+                    ['night', 'NIGHT'],
+                  ] as Array<[SunTimeOfDayMode, string]>
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`atmo-pill-btn ${sunTimeMode === mode ? 'active' : ''}`}
+                    onClick={() => onChangeSunTimeMode?.(mode)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="atmo-section-label" style={{ marginTop: 10 }}>
+                3D SURFACE &amp; TERRAIN LAYERS
+              </div>
+              <div className="atmo-toggle-row">
+                <button
+                  type="button"
+                  className={`atmo-pill-btn ${osmBuildingsEnabled ? 'active' : ''}`}
+                  onClick={() => onToggleOsmBuildings?.()}
+                >
+                  3D BUILDINGS
+                </button>
+                <button
+                  type="button"
+                  className={`atmo-pill-btn ${bathymetryEnabled ? 'active' : ''}`}
+                  onClick={() => onToggleBathymetry?.()}
+                >
+                  BATHYMETRY
+                </button>
+                <button
+                  type="button"
+                  className={`atmo-pill-btn ${contoursEnabled ? 'active' : ''}`}
+                  onClick={() => onToggleContours?.()}
+                >
+                  CONTOURS
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* AI Mission Assistant Roger Button */}
         <button

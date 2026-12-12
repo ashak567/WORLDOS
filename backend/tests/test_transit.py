@@ -26,6 +26,7 @@ class TransitTests(unittest.TestCase):
         self.assertEqual(len(catalog["feeds"]), 4)
         self.assertEqual(catalog["vehicles"], [])
         self.assertTrue(all(feed["status"] == "unavailable" for feed in catalog["feeds"]))
+        self.assertTrue(all(feed["latest_observed_at"] is None for feed in catalog["feeds"]))
 
     def test_overpass_request_must_be_a_small_valid_viewport(self):
         with self.assertRaisesRegex(ValueError, "no larger than 2"):
