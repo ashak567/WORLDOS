@@ -7,7 +7,9 @@ import {
   DynamicAtmosphereLightingType,
   JulianDate,
   Math as CesiumMath,
+  Matrix3,
   Simon1994PlanetaryPositions,
+  Transforms,
   Viewer,
 } from 'cesium';
 
@@ -197,6 +199,7 @@ export function computeJulianDateForSunMode(mode: SunTimeOfDayMode, lonDeg: numb
 
 const scratchSunPos = new Cartesian3();
 const scratchSurfaceNormal = new Cartesian3();
+const scratchIcrfToFixed = new Matrix3();
 
 export function estimateSolarElevationDeg(
   viewer: Viewer,
@@ -206,6 +209,10 @@ export function estimateSolarElevationDeg(
 ): number {
   try {
     Simon1994PlanetaryPositions.computeSunPositionInEarthInertialFrame(julianDate, scratchSunPos);
+    const icrfToFixed = Transforms.computeIcrfToFixedMatrix(julianDate, scratchIcrfToFixed);
+    if (icrfToFixed) {
+      Matrix3.multiplyByVector(icrfToFixed, scratchSunPos, scratchSunPos);
+    }
     const sunDirNorm = Cartesian3.normalize(scratchSunPos, scratchSunPos);
     const surfacePos = Cartesian3.fromDegrees(lonDeg, latDeg, 0);
     const up = viewer.scene.globe.ellipsoid.geodeticSurfaceNormal(surfacePos, scratchSurfaceNormal);

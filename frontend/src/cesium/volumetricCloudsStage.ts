@@ -98,24 +98,25 @@ float sampleCloudDensity(vec3 worldPos) {
   float evo = u_time * 0.035;
   vec3 domain = scaledNormal * u_cloudScale + windDir * u_windOffset;
 
-  float weather = valueNoise(domain * 0.36 + vec3(17.0, 31.0, 11.0));
+  float weather = smoothstep(0.28, 0.72, valueNoise(domain * 0.34 + vec3(17.0, 31.0, 11.0)));
   float satMask = sampleSynopticMask(scaledNormal);
-  float combinedWeather = mix(weather, weather * 0.45 + satMask * 0.55, 0.55);
+  float combinedWeather = mix(weather, max(weather * 0.55, satMask), 0.50);
 
   // Lower cumulus/stratocumulus + wispy cirrus upper canopy shaping
-  float localBottom = mix(0.04, 0.18, 1.0 - combinedWeather);
-  float localTop = mix(0.55, 0.98, smoothstep(0.22, 0.85, combinedWeather));
+  float localBottom = mix(0.03, 0.16, 1.0 - combinedWeather);
+  float localTop = mix(0.58, 0.98, smoothstep(0.18, 0.82, combinedWeather));
   if (hNorm <= localBottom || hNorm >= localTop) return 0.0;
 
   float shapedH = (hNorm - localBottom) / max(localTop - localBottom, 0.001);
   float vertEnv = smoothstep(0.0, 0.14, shapedH) * (1.0 - smoothstep(0.68, 1.0, shapedH));
 
-  float noiseVal = cloudFbm(domain + scaledNormal * (hNorm * 1.15), evo);
-  float localCov = clamp(u_coverage * mix(0.65, 1.35, satMask), 0.12, 0.90);
-  float thresh = mix(0.76, 0.38, localCov);
-  float body = smoothstep(thresh, thresh + 0.18, noiseVal);
+  float rawNoise = cloudFbm(domain + scaledNormal * (hNorm * 1.15), evo);
+  float noiseVal = smoothstep(0.30, 0.70, rawNoise);
+  float localCov = clamp(u_coverage * mix(0.75, 1.40, satMask), 0.25, 0.92);
+  float thresh = mix(0.62, 0.28, localCov);
+  float body = smoothstep(thresh, thresh + 0.22, noiseVal);
   float detailErode = valueNoise(domain * 7.3 + 29.0);
-  body = clamp(body - (1.0 - detailErode) * 0.18 * (1.0 - body), 0.0, 1.0);
+  body = clamp(body - (1.0 - detailErode) * 0.16 * (1.0 - body), 0.0, 1.0);
   return body * vertEnv * u_density;
 }
 
@@ -196,7 +197,7 @@ void main() {
     return;
   }
 
-  float maxMarchDist = 200000.0;
+  float maxMarchDist = 110000.0;
   float segLen = min(t1 - t0, maxMarchDist);
   float fSteps = float(u_stepCount);
   float jitter = hash31(vec3(gl_FragCoord.xy, 17.0)) - 0.5;
@@ -238,7 +239,7 @@ void main() {
       vec3 skyAmb = mix(vec3(0.10, 0.14, 0.22), vec3(0.46, 0.62, 0.82), dayVis) * mix(0.38, 0.62, altNorm);
       vec3 lighting = skyAmb + sunCol * (sunTrans * (0.64 + silver));
 
-      float extStep = dens * stepLen * 0.00046 * u_altitudeFade;
+      float extStep = dens * stepLen * 0.00058 * u_altitudeFade;
       float alpha = 1.0 - exp(-extStep);
       radiance += transmittance * alpha * lighting;
       transmittance *= 1.0 - alpha;

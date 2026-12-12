@@ -424,8 +424,13 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
+          const rawMsg = err instanceof Error ? err.message : '';
           setJourney(null);
-          setJourneyError(err instanceof Error ? err.message : 'Journey schedule unavailable');
+          setJourneyError(
+            /not found|404/i.test(rawMsg)
+              ? 'Unified journey endpoint unavailable on current backend or trip schedule unmapped.'
+              : rawMsg || 'Journey schedule unavailable',
+          );
           setJourneyLoading(false);
         }
       });
