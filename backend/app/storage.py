@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 from uuid import UUID, uuid4
 
 import psycopg
@@ -139,10 +139,10 @@ class WorldRepository:
             )
             return cur.fetchone()["id"]
 
-    def ingest(self, bundle: WorldBundle, enforce_constraints: bool = True) -> UUID:
+    def ingest(self, bundle: WorldBundle, enforce_constraints: bool = True, *, connection: psycopg.Connection | None = None) -> UUID:
         """Idempotently persist one fact and every piece of its provenance after constraint validation."""
         b = bundle
-        with self._connection() as conn, conn.cursor() as cur:
+        with (nullcontext(connection) if connection is not None else self._connection()) as conn, conn.cursor() as cur:
             if enforce_constraints:
                 validation = self.constraint_engine.validate_bundle(b, conn=conn)
                 if validation.status == ConstraintStatus.INVALID:
@@ -289,6 +289,16 @@ class WorldRepository:
             if b.geometry:
                 return b.geometry.id
             return entity_id
+
+    def ingest_many(self, bundles: Iterable[WorldBundle]) -> int:
+        """Reuse one connection while committing each canonical fact independently."""
+        count = 0
+        with self._connection() as conn:
+            for bundle in bundles:
+                with conn.transaction():
+                    self.ingest(bundle, connection=conn)
+                count += 1
+        return count
 
     def observations(
         self,
