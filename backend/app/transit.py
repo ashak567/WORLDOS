@@ -125,10 +125,7 @@ def refresh_transit_feeds(repo=None) -> dict:
                 retrieved_at = datetime.now(UTC)
                 records, stats = parse_vehicle_feed(payload, feed, retrieved_at)
                 fetched += len(records)
-                for record in records:
-                    if (retrieved_at - record.observed_at).total_seconds() <= EXPIRE_SECONDS:
-                        repo.ingest(vehicle_bundle(record))
-                        count += 1
+                count = repo.ingest_many([vehicle_bundle(record) for record in records if (retrieved_at - record.observed_at).total_seconds() <= EXPIRE_SECONDS])
                 # Full snapshots replace the visible membership, including an empty feed.
                 repo.save_transit_feed(feed.id, payload, retrieved_at)
                 repo.finish_ingestion_run(run_id, status="partial" if stats["rejected"] else "completed", records_fetched=stats["entities"], records_persisted=count, records_failed=stats["rejected"], freshness_observed_at=max((r.observed_at for r in records), default=None))
