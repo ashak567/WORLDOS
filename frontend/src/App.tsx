@@ -509,7 +509,7 @@ export default function App() {
           const feeds = data.feeds.filter((f) => f.mode === mode);
           const statuses = feeds.map((f) => f.status);
           const feedStatus = statuses.every((s) => s === 'fresh') ? 'fresh' : statuses.every((s) => s === 'unavailable') ? 'unavailable' : statuses.every((s) => s === 'stale') ? 'stale' : 'partial';
-          const retrieved = feeds.map((f) => f.retrieved_at).filter((value): value is string => value !== null).sort();
+          const retrieved = feeds.map((f) => f.latest_observed_at || f.retrieved_at).filter((value): value is string => Boolean(value)).sort();
           return { ...layer, loading: false, count: data.vehicles.filter((v) => v.mode === mode).length, feedStatus, lastUpdated: retrieved.at(-1), error: feedStatus === 'unavailable' ? 'No current operator positions; see feed coverage.' : undefined };
         }));
         setSelectedItem((selected) => selected?.type === 'transit' ? (() => {
@@ -531,24 +531,31 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    const refreshSnapshots = async () => {
-      const [aircraftResult, vesselResult, fireResult] = await Promise.allSettled([
-        fetchAircraftStates(undefined, 20_000),
-        fetchMaritimeVessels(undefined, 1000),
-        fetchThermalEvents(undefined, 1000),
-      ]);
-      if (!mounted) return;
-      if (aircraftResult.status === 'fulfilled') {
-        setAircraft(aircraftResult.value);
-        setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraftResult.value.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
-      }
-      if (vesselResult.status === 'fulfilled') {
-        setVessels(vesselResult.value);
-        setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vesselResult.value.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
-      }
-      if (fireResult.status === 'fulfilled') setThermalEvents(fireResult.value);
+    const refreshSnapshots = () => {
+      fetchAircraftStates(undefined, 20_000)
+        .then((rows) => {
+          if (!mounted) return;
+          setAircraft(rows);
+          setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
+        })
+        .catch(() => {});
+
+      fetchMaritimeVessels(undefined, 1000)
+        .then((rows) => {
+          if (!mounted) return;
+          setVessels(rows);
+          setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
+        })
+        .catch(() => {});
+
+      fetchThermalEvents(undefined, 1000)
+        .then((rows) => {
+          if (mounted) setThermalEvents(rows);
+        })
+        .catch(() => {});
     };
-    const interval = setInterval(() => { void refreshSnapshots(); }, 15_000);
+    refreshSnapshots();
+    const interval = setInterval(refreshSnapshots, 15_000);
     return () => { mounted = false; clearInterval(interval); };
   }, []);
 
@@ -579,16 +586,21 @@ export default function App() {
 
   // Refresh propagated positions from current orbital elements; the backend caches provider data.
   useEffect(() => {
+    let mounted = true;
     const refreshSatellites = () => {
       fetchSatellites(20_000)
         .then((states) => {
+          if (!mounted) return;
           setSatellites(states);
           setLayers((prev) => withSatelliteFeedHealth(prev, states));
         })
-        .catch(() => setLayers((prev) => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable')));
+        .catch(() => {
+          if (mounted) setLayers((prev) => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable'));
+        });
     };
+    refreshSatellites();
     const interval = setInterval(refreshSatellites, 15_000);
-    return () => clearInterval(interval);
+    return () => { mounted = false; clearInterval(interval); };
   }, []);
 
   // Handle entity selection and automatic historical track lookup

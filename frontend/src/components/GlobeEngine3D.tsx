@@ -556,7 +556,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
   const satelliteKinematicsRef = useRef<SatelliteKinematicState[]>([]);
   const cameraBillboardsRef = useRef<BillboardCollection | null>(null);
   const radarImageryLayerRef = useRef<ImageryLayer | null>(null);
-  const radarFramePathRef = useRef<string | null>(null);
+  const [radarMeta, setRadarMeta] = useState<{ host: string; path: string } | null>(null);
   const windPolylinesRef = useRef<PolylineCollection | null>(null);
   const windParticlesRef = useRef<Array<{
     line: any;
@@ -1498,7 +1498,7 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     return () => { cancelled = true; };
   }, [cloudsEnabled, cloudFrame, basemapGeneration, webglStatus]);
 
-  // Keep RainViewer radar metadata updated
+  // Keep RainViewer radar metadata updated without ever mounting expired hardcoded frame paths
   useEffect(() => {
     let active = true;
     const updateRadarMetadata = () => {
@@ -1507,8 +1507,11 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
         .then((data) => {
           if (!active) return;
           const past = data?.radar?.past;
-          if (past && past.length > 0) {
-            radarFramePathRef.current = past[past.length - 1].path;
+          const host = typeof data?.host === 'string' && data.host.startsWith('https://')
+            ? data.host
+            : 'https://tilecache.rainviewer.com';
+          if (past && past.length > 0 && typeof past[past.length - 1]?.path === 'string') {
+            setRadarMeta({ host, path: past[past.length - 1].path });
           }
         })
         .catch(() => {});
@@ -1520,6 +1523,37 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
       clearInterval(timer);
     };
   }, []);
+
+  const radarEnabled = layers.find((l) => l.id === 'weather-radar')?.enabled ?? true;
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDestroyed()) return;
+    if (!radarEnabled || !radarMeta) {
+      if (radarImageryLayerRef.current && viewer.imageryLayers.contains(radarImageryLayerRef.current)) {
+        viewer.imageryLayers.remove(radarImageryLayerRef.current);
+      }
+      radarImageryLayerRef.current = null;
+      viewer.scene.requestRender();
+      return;
+    }
+    try {
+      const radarProvider = new UrlTemplateImageryProvider({
+        url: `${radarMeta.host}${radarMeta.path}/512/{z}/{x}/{y}/2/1_1.png`,
+        maximumLevel: 6,
+        credit: 'RainViewer Live Doppler Radar',
+      });
+      const prev = radarImageryLayerRef.current;
+      const next = viewer.imageryLayers.addImageryProvider(radarProvider);
+      next.alpha = 0.7;
+      radarImageryLayerRef.current = next;
+      if (prev && prev !== next && viewer.imageryLayers.contains(prev)) {
+        viewer.imageryLayers.remove(prev);
+      }
+      viewer.scene.requestRender();
+    } catch (err) {
+      console.warn('Could not add RainViewer radar layer:', err);
+    }
+  }, [radarEnabled, radarMeta, basemapGeneration, webglStatus]);
 
   // Synchronize Multi-Domain 3D Entities
   useEffect(() => {
@@ -1538,33 +1572,6 @@ export const GlobeEngine3D: React.FC<GlobeEngine3DProps> = ({
     viewer.entities.removeAll();
     viewer.entities.show = !cockpitAircraftRef.current;
     const layerMap = new Map(layers.map((l) => [l.id, l.enabled]));
-
-    // Weather Radar Layer (RainViewer Live Doppler Radar)
-    const radarEnabled = layerMap.get('weather-radar') ?? true;
-    if (radarEnabled) {
-      if (
-        !radarImageryLayerRef.current ||
-        !viewer.imageryLayers.contains(radarImageryLayerRef.current)
-      ) {
-        radarImageryLayerRef.current = null;
-        const framePath = radarFramePathRef.current || '/v2/radar/ce6b5686c092';
-        try {
-          const radarProvider = new UrlTemplateImageryProvider({
-            url: `https://tilecache.rainviewer.com${framePath}/512/{z}/{x}/{y}/2/1_1.png`,
-            maximumLevel: 7,
-            credit: 'RainViewer Live Doppler Radar',
-          });
-          const rLayer = viewer.imageryLayers.addImageryProvider(radarProvider);
-          rLayer.alpha = 0.70;
-          radarImageryLayerRef.current = rLayer;
-        } catch (err) {
-          console.warn('Could not add RainViewer radar layer:', err);
-        }
-      }
-    } else if (radarImageryLayerRef.current) {
-      viewer.imageryLayers.remove(radarImageryLayerRef.current);
-      radarImageryLayerRef.current = null;
-    }
 
     // 1. Live EUMETSAT Infrared Satellite Clouds (Cockpit local cloud estimate)
     const cloudsEnabled = layerMap.get('live-clouds') ?? true;

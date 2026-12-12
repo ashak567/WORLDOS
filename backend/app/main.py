@@ -1491,7 +1491,7 @@ def list_aircraft_states(
     except Exception as exc:
         logger.warning("Could not query DB aircraft states: %s", exc)
 
-    # 2. If DB has no fresh aircraft yet, fetch live OpenSky or check in-memory cache
+    # 2. If DB has no fresh aircraft yet, check bounded cache or fast live read (background scheduler handles slow ingests)
     if get_opensky_settings().is_configured:
         try:
             live = fetch_aircraft_states(
@@ -1499,6 +1499,7 @@ def list_aircraft_states(
                 lomin=min_lon_f,
                 lamax=max_lat_f,
                 lomax=max_lon_f,
+                request_timeout=5.0,
             )
             if live:
                 return [_aircraft_record_to_api(r, truth_class="OBSERVED") for r in live[:limit_v]]

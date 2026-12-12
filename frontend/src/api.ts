@@ -1289,7 +1289,8 @@ export type TransitFeedHealth = {
   documentation_url: string; attribution: string; license_url: string; center: [number, number];
   status: 'fresh' | 'stale' | 'partial' | 'unavailable'; count: number; stale_count: number;
   unknown_fix_time_count: number; expired_count: number; rejected_count: number;
-  retrieved_at: string | null; next_attempt_at: string | null; error: string | null;
+  latest_observed_at?: string | null; retrieved_at: string | null; next_attempt_at: string | null; error: string | null;
+  limitations?: string;
 };
 
 export type TransitResponse = {

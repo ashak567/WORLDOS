@@ -49,7 +49,7 @@ class OpenSkyTokenManager:
     def is_configured(self) -> bool:
         return self._settings.is_configured
 
-    def get_token(self) -> str:
+    def get_token(self, timeout: float = 25.0) -> str:
         """Retrieve a valid cached bearer token or exchange credentials for a new token."""
         if not self.is_configured:
             raise OpenSkyAuthError("OpenSky credentials not configured in backend environment")
@@ -59,9 +59,9 @@ class OpenSkyTokenManager:
         if self._access_token and now < (self._expires_at - 60):
             return self._access_token
 
-        return self._exchange_token()
+        return self._exchange_token(timeout=timeout)
 
-    def _exchange_token(self) -> str:
+    def _exchange_token(self, timeout: float = 25.0) -> str:
         """Perform OAuth2 Client Credentials exchange at the OpenSky token endpoint."""
         client_id = self._settings.client_id
         client_secret = self._settings.client_secret.get_secret_value() if self._settings.client_secret else ""
@@ -87,7 +87,7 @@ class OpenSkyTokenManager:
         data = None
         for attempt in range(2):
             try:
-                with urlopen(req, timeout=25) as resp:
+                with urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     break
             except HTTPError as e:
@@ -592,6 +592,7 @@ def fetch_aircraft_states(
     lamax: float | None = None,
     lomax: float | None = None,
     token_manager: OpenSkyTokenManager | None = None,
+    request_timeout: float = 60.0,
 ) -> list[AircraftStateRecord]:
     """Query OpenSky Network /states/all with OAuth2 authentication and smart memory-cached bounding box scoping."""
     has_bbox = lamin is not None and lomin is not None and lamax is not None and lomax is not None
@@ -608,7 +609,7 @@ def fetch_aircraft_states(
 
     # 2. Fetch fresh global states from OpenSky /states/all
     mgr = token_manager or get_token_manager()
-    token = mgr.get_token()
+    token = mgr.get_token(timeout=min(request_timeout, 25.0))
 
     # Build request locator with bounding box query params when provided
     if has_bbox:
@@ -629,7 +630,7 @@ def fetch_aircraft_states(
     )
 
     try:
-        with urlopen(req, timeout=60) as resp:
+        with urlopen(req, timeout=request_timeout) as resp:
             raw_body = resp.read()
             payload = json.loads(raw_body.decode("utf-8"))
     except HTTPError as e:

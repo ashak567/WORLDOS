@@ -155,7 +155,20 @@ def realtime_feed_catalog(cache: dict | None = None, *, now: datetime | None = N
         if (mode and feed.mode != mode) or (feed_id and feed.id != feed_id):
             continue
         saved = cache.get(feed.id) or {}
-        info = {**feed_metadata(feed), "status": "unavailable", "count": 0, "stale_count": 0, "unknown_fix_time_count": 0, "expired_count": 0, "rejected_count": 0, "retrieved_at": saved.get("retrieved_at"), "next_attempt_at": saved.get("next_attempt_at"), "error": saved.get("error")}
+        info = {
+            **feed_metadata(feed),
+            "status": "unavailable",
+            "count": 0,
+            "stale_count": 0,
+            "unknown_fix_time_count": 0,
+            "expired_count": 0,
+            "rejected_count": 0,
+            "latest_observed_at": None,
+            "retrieved_at": saved.get("retrieved_at"),
+            "next_attempt_at": saved.get("next_attempt_at"),
+            "error": saved.get("error"),
+        }
+        latest_obs: datetime | None = None
         if saved.get("payload") is not None and saved.get("retrieved_at"):
             try:
                 records, stats = parse_vehicle_feed(bytes(saved["payload"]), feed, saved["retrieved_at"])
@@ -165,6 +178,8 @@ def realtime_feed_catalog(cache: dict | None = None, *, now: datetime | None = N
                     if age > EXPIRE_SECONDS:
                         info["expired_count"] += 1
                         continue
+                    if latest_obs is None or record.observed_at > latest_obs:
+                        latest_obs = record.observed_at
                     status = "stale" if age > FRESH_SECONDS or saved.get("error") else "partial" if record.timestamp_basis == "feed_header" else "fresh"
                     info["count"] += 1
                     info["stale_count"] += status == "stale"
@@ -175,6 +190,8 @@ def realtime_feed_catalog(cache: dict | None = None, *, now: datetime | None = N
                         if not lon_ok or not south <= record.latitude <= north:
                             continue
                     vehicles.append({**record.model_dump(mode="json", exclude={"raw_entity_base64"}), "age_seconds": round(age), "freshness": status})
+                if latest_obs is not None:
+                    info["latest_observed_at"] = latest_obs.isoformat()
                 if info["count"]:
                     info["status"] = "stale" if info["stale_count"] == info["count"] else "partial" if info["stale_count"] or info["unknown_fix_time_count"] or info["rejected_count"] or info["expired_count"] else "fresh"
                 else:
@@ -185,4 +202,14 @@ def realtime_feed_catalog(cache: dict | None = None, *, now: datetime | None = N
     vehicles.sort(key=lambda v: (v["age_seconds"], v["id"]))
     statuses = {f["status"] for f in feeds}
     status = "unavailable" if statuses == {"unavailable"} else "fresh" if statuses == {"fresh"} else "partial"
-    return {"status": status, "feeds": feeds, "vehicles": vehicles[:limit], "total_matched": len(vehicles), "truncated": len(vehicles) > limit, "as_of": now.isoformat(), "enabled": transit_enabled(), "max_position_age_seconds": EXPIRE_SECONDS}
+    return {
+        "status": status,
+        "feeds": feeds,
+        "vehicles": vehicles[:limit],
+        "total_matched": len(vehicles),
+        "truncated": len(vehicles) > limit,
+        "as_of": now.isoformat(),
+        "enabled": transit_enabled(),
+        "stale_after_seconds": FRESH_SECONDS,
+        "max_position_age_seconds": EXPIRE_SECONDS,
+    }
