@@ -2,7 +2,7 @@
 
 Baseline: `bf0f78c1371a2cf32afe4dcc1321473f6ca38a7e`, production WORLDOS.
 Benchmark date: 13 December 2026. Test browser: installed Chrome, headless,
-1440 × 900 CSS pixels, device scale 1, normal hardware rendering. The actual
+1440 Ã— 900 CSS pixels, device scale 1, normal hardware rendering. The actual
 renderer is **ANGLE / AMD Radeon Graphics / D3D11**, not the NVIDIA RTX 3050.
 These results cannot establish RTX performance or exact VRAM usage.
 
@@ -100,3 +100,92 @@ when terrain depth is absent. The volume uses stable midpoint integration (no ra
 The first Vercel source preview is dpl_BTmMiEJmGQgf4aKbJZLuthMHgmBi.
 GitHub writes return HTTP 403 for this integration; the user will have
 Antigravity push the local perf/cesium-laptop-optimization branch.
+
+## Production benchmark — 13 December 2026
+
+The isolated baseline was recorded against the previous public production build, then the same runner recorded the deployed repair. No frontend build or second headless test ran concurrently. Both runs used the installed Chrome, AMD integrated renderer, 1440 × 900 CSS viewport and the same Helsinki camera views. These are one-pass, live-network measurements including compilation/loading stalls; the catalogue and source counts vary. Adaptation lowers effective resolution under pressure and is part of the resulting behavior. This is not an RTX 3050 or 4 GB VRAM validation.
+
+| Profile | View | Before FPS | Deployed FPS | Before GPU ms | Deployed GPU ms | Deployed scale |
+|---|---|---:|---:|---:|---:|---:|
+| HIGH | global | 2.5 | 12.8 | 391.9 | 63.0 | 0.910 |
+| HIGH | regional | 3.4 | 16.1 | 270.7 | 38.0 | 0.730 |
+| HIGH | city | 11.9 | 28.8 | 54.8 | 15.6 | 0.730 |
+| MEDIUM | global | 14.6 | 16.9 | 56.2 | 38.3 | 0.819 |
+| MEDIUM | regional | 11.0 | 32.6 | 77.3 | 10.8 | 0.657 |
+| MEDIUM | city | 29.7 | 36.8 | 15.1 | 11.8 | 0.657 |
+| LOW | global | 10.9 | 17.5 | 67.3 | 27.9 | 0.728 |
+| LOW | regional | 28.2 | 40.4 | 11.7 | 7.7 | 0.656 |
+| LOW | city | 31.1 | 34.0 | 14.5 | 8.1 | 0.656 |
+
+GPU times use non-disjoint EXT_disjoint_timer_query_webgl2 samples. Root React commit counts, JavaScript execution, main-thread frame cost, p95 frame time, heap use, entity/data-source counts, primitive counts and shader counts are in `docs/benchmarks/*.json`. Root commit counts are not component render durations. Exact WebGL allocation/VRAM usage is unavailable. Texture-cache counts alone do not measure it. The Resource Timing buffer saturated in these runs, so request counts are excluded rather than reporting zero traffic; the runner now enlarges that buffer for future captures.
+
+Chrome CPU samples still show substantial blocking in `getProgramParameter` (shader compilation/driver work). HIGH global and low-angle views can still stall; no stable 60 FPS claim is made. The JavaScript bundle warning remains (~5.5 MB uncompressed).
+
+Production source deployment: `dpl_8jD4gqA2YzgDJp3tt5Uc8GkAmkez`, application source commit `b587621`. The public `worldos-two.vercel.app` alias is assigned and READY. The previous deployment `dpl_4RTbQiVw96NSmJNTfaYhaxR7gff7` is the rollback reference. Existing project settings and credentials were reused; no database or backend mutation was made.
+
+## Public runtime verification
+
+The public URL served `/assets/index-C90l9eYC.js`, matching the tested app build.
+Browser checks on 13 December 2026:
+
+| Check | Observed result |
+|---|---|
+| Automatic rotation | Camera longitude changes in the global view |
+| Real bus selection | Screen click picked `my-rapid-penang:PLW5916` and opened transit details |
+| Cursor dragging | Selected bus world coordinates remained unchanged during camera drag |
+| Assistant / navigation | Existing panels opened without submitting messages or routes |
+| Helsinki | 329 loaded transit records; 116 above the horizon, all Fintraffic |
+| Malaysia | 212 above the horizon; only KTMB / Prasarana sources |
+| Karnataka screenshot location | 329 loaded records; 0 above the horizon, depth enabled |
+| Terrain / clouds | 31 terrain tiles rendered in Karnataka; volume and precipitation stages ready |
+| Browser exceptions | None in preview, benchmark or production interaction checks |
+| Google 3D Tiles | Initial 15-second check did not load a tileset; longer check recorded separately |
+
+Transit API snapshots at approximately 16:15 IST (10:45 UTC):
+`/transit/feeds` HTTP 200, 329 total; train filter HTTP 200, **124 trains**
+(117 Fintraffic + 7 KTMB); bus filter HTTP 200, **205 buses**
+(57 Rapid KL + 148 Rapid Penang). Bus feeds reported fresh; Fintraffic reported
+partial, with zero stale records and no feed error in that response. Counts and
+statuses change with each real provider update. Horizon counts are visibility
+flags, not the number of markers inside the camera frustum.
+
+The production backend still returns 404 for `/transit/india/status`; Indian
+provider access and journey endpoints are not established by this frontend
+repair. The aircraft snapshot was empty during the interaction check. The
+satellite catalogue contained 1,114 derived records with stale source status.
+AIS observations were unavailable; other runs returned existing sample-vessel
+fallbacks, which must not be reported as real AIS tracking. The EUMETSAT image
+request sometimes timed out; the observed overview cannot be claimed available
+when that happens. Slow satellite imagery still displays a coarse fallback
+while requests complete; this does not promise instantaneous high-resolution
+imagery everywhere.
+
+Application data, evidence history, backend scheduler, database and credentials
+were not changed by this frontend deployment. Automatic rotation is preserved. Runtime evidence
+and benchmark summaries are in `docs/benchmarks/`.
+
+## Remaining provider limitations and network audit
+
+A second public production check waited 50 seconds after selecting Google 3D.
+`https://tile.googleapis.com/v1/3dtiles/root.json` returned **HTTP 403**. No
+photorealistic tileset loaded. The existing key/provider authorization needs
+investigation in Google Cloud; this check cannot determine the exact billing,
+API entitlement or referrer restriction from the status alone. Project keys and
+billing settings were not altered. Google 3D performance and visual correctness
+are therefore **not verified**. Raster fallback remains visible.
+
+Page request events (not the saturated Resource Timing buffer) recorded:
+aircraft 2 requests, satellites 2, maritime 3 and transit 3 across the initial
+load and camera/Google mode change. Each of these feed paths had a measured
+maximum of **one concurrent request**. Context and places reached two during
+scope transitions; those are separate viewport requests, not a proof that every
+request path is serialized. Network errors were absent; HTTP failures were the
+Google 403 and the existing India status 404. Details are in
+`docs/benchmarks/production-network.json`.
+
+GitHub synchronization remains pending because the integration returns 403 for
+branch/PR creation. The user chose to have Antigravity push the local branch:
+`perf/cesium-laptop-optimization` in `work/WORLDOS-perf`. Push that branch and
+merge its reviewed changes into main so a future main deployment does not
+replace the live repair with older code. The source-upload production deployment
+has already been tested independently of GitHub synchronization.

@@ -1,0 +1,823 @@
+{
+  "url": "https://worldos-two.vercel.app/",
+  "at": "2026-12-13T10:22:50.941Z",
+  "renderer": "ANGLE / AMD Radeon(TM) Graphics (0x1681) / D3D11",
+  "viewport": [
+    1440,
+    900
+  ],
+  "errors": [],
+  "note": "Resource Timing buffer saturated in these runs; request counts excluded. One serial run; loading and compilation included; live data counts and third-party latency vary. CPU samples include blocking driver calls. Adaptation changes effective render scale while retaining the selected preset.",
+  "cpuSampleMs": {
+    "(idle)": 39051.34100000007,
+    "getProgramParameter": 21582.49000000008,
+    "(program)": 2858.623999999995,
+    "texImage2D": 1360.038,
+    "clone": 1141.4949999999988,
+    "yet": 1041.1249999999993,
+    "Mt": 977.3869999999996,
+    "Qn.rayTriangleParametric": 855.1889999999996,
+    "get": 804.5099999999985,
+    "set": 779.7350000000006
+  },
+  "scenes": [
+    {
+      "quality": "high",
+      "scene": "global",
+      "fps": 2.510670348978482,
+      "frameMs": 398.30000000074506,
+      "p95FrameMs": 979.8000000119209,
+      "cesiumCpuMs": 313.68235293907276,
+      "gpuRenderMs": 391.91866230769233,
+      "gpuTimerSupported": true,
+      "gpuSamples": 13,
+      "jsMs": 5600.258999999999,
+      "taskMs": 6128.090999999999,
+      "commits": 13,
+      "heap": {
+        "used": 105871671,
+        "total": 149363491
+      },
+      "entities": 7,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 410,
+      "textureCount": 0,
+      "shaderCount": 53,
+      "resolutionScale": 1.25,
+      "canvas": [
+        1800,
+        1125
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": false,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        0.19999998807907104,
+        3.100000023841858,
+        0.09999999403953552,
+        5.300000011920929
+      ]
+    },
+    {
+      "quality": "high",
+      "scene": "regional",
+      "fps": 3.432269874473644,
+      "frameMs": 291.35238095266476,
+      "p95FrameMs": 983.7000000178814,
+      "cesiumCpuMs": 115.44090909172188,
+      "gpuRenderMs": 270.6955272222222,
+      "gpuTimerSupported": true,
+      "gpuSamples": 18,
+      "jsMs": 5635.180000000002,
+      "taskMs": 6385.064000000001,
+      "commits": 22,
+      "heap": {
+        "used": 176506502,
+        "total": 221585386
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 378,
+      "textureCount": 0,
+      "shaderCount": 65,
+      "resolutionScale": 1.25,
+      "canvas": [
+        1800,
+        1125
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        0.09999999403953552,
+        0.19999998807907104,
+        0,
+        1,
+        0.19999998807907104,
+        0.5,
+        3.300000011920929,
+        1.5
+      ]
+    },
+    {
+      "quality": "high",
+      "scene": "city",
+      "fps": 11.893361341909014,
+      "frameMs": 84.0805194807517,
+      "p95FrameMs": 150.30000001192093,
+      "cesiumCpuMs": 19.921794873017532,
+      "gpuRenderMs": 54.800498684210496,
+      "gpuTimerSupported": true,
+      "gpuSamples": 76,
+      "jsMs": 2396.76,
+      "taskMs": 2714.9940000000006,
+      "commits": 20,
+      "heap": {
+        "used": 190777697,
+        "total": 258267229
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 384,
+      "textureCount": 0,
+      "shaderCount": 66,
+      "resolutionScale": 1.25,
+      "canvas": [
+        1800,
+        1125
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        0,
+        0.09999999403953552,
+        0
+      ]
+    },
+    {
+      "quality": "medium",
+      "scene": "global",
+      "fps": 14.583365654582005,
+      "frameMs": 68.5712765959349,
+      "p95FrameMs": 113.69999998807907,
+      "cesiumCpuMs": 11.876842105074934,
+      "gpuRenderMs": 56.19749318681319,
+      "gpuTimerSupported": true,
+      "gpuSamples": 91,
+      "jsMs": 1912.7309999999973,
+      "taskMs": 2105.792000000001,
+      "commits": 21,
+      "heap": {
+        "used": 190501615,
+        "total": 259313331
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 396,
+      "textureCount": 0,
+      "shaderCount": 69,
+      "resolutionScale": 1,
+      "canvas": [
+        1440,
+        900
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": false,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        0
+      ]
+    },
+    {
+      "quality": "medium",
+      "scene": "regional",
+      "fps": 10.978153474565051,
+      "frameMs": 91.09000000017029,
+      "p95FrameMs": 157.80000001192093,
+      "cesiumCpuMs": 7.447887324951064,
+      "gpuRenderMs": 77.30170029850747,
+      "gpuTimerSupported": true,
+      "gpuSamples": 67,
+      "jsMs": 940.4260000000022,
+      "taskMs": 1043.244999999999,
+      "commits": 22,
+      "heap": {
+        "used": 213604930,
+        "total": 281929110
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 381,
+      "textureCount": 0,
+      "shaderCount": 73,
+      "resolutionScale": 1,
+      "canvas": [
+        1440,
+        900
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        1.5999999940395355,
+        0.800000011920929
+      ]
+    },
+    {
+      "quality": "medium",
+      "scene": "city",
+      "fps": 29.688811514879074,
+      "frameMs": 33.68272251312021,
+      "p95FrameMs": 68.5,
+      "cesiumCpuMs": 7.406249999068677,
+      "gpuRenderMs": 15.131804263157894,
+      "gpuTimerSupported": true,
+      "gpuSamples": 190,
+      "jsMs": 2343.7489999999952,
+      "taskMs": 2569.3330000000005,
+      "commits": 22,
+      "heap": {
+        "used": 218802352,
+        "total": 287385976
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 378,
+      "textureCount": 0,
+      "shaderCount": 73,
+      "resolutionScale": 1,
+      "canvas": [
+        1440,
+        900
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        3.699999988079071,
+        0.20000001788139343
+      ]
+    },
+    {
+      "quality": "low",
+      "scene": "global",
+      "fps": 10.947592311621493,
+      "frameMs": 91.34428571462631,
+      "p95FrameMs": 159.59999999403954,
+      "cesiumCpuMs": 37.49577464855893,
+      "gpuRenderMs": 67.26136104477611,
+      "gpuTimerSupported": true,
+      "gpuSamples": 67,
+      "jsMs": 3769.005,
+      "taskMs": 3983.5449999999996,
+      "commits": 17,
+      "heap": {
+        "used": 255551518,
+        "total": 304946362
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 860
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 100
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 402,
+      "textureCount": 0,
+      "shaderCount": 78,
+      "resolutionScale": 0.95,
+      "canvas": [
+        1368,
+        855
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": false,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        5.5999999940395355
+      ]
+    },
+    {
+      "quality": "low",
+      "scene": "regional",
+      "fps": 28.16684623672464,
+      "frameMs": 35.50273224043716,
+      "p95FrameMs": 74.30000001192093,
+      "cesiumCpuMs": 7.602717391012804,
+      "gpuRenderMs": 11.734007403314916,
+      "gpuTimerSupported": true,
+      "gpuSamples": 181,
+      "jsMs": 2476.441000000001,
+      "taskMs": 2734.2020000000034,
+      "commits": 24,
+      "heap": {
+        "used": 216912674,
+        "total": 290032754
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 860
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 100
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 378,
+      "textureCount": 0,
+      "shaderCount": 75,
+      "resolutionScale": 0.95,
+      "canvas": [
+        1368,
+        855
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": false,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        0.10000002384185791,
+        6.0999999940395355
+      ]
+    },
+    {
+      "quality": "low",
+      "scene": "city",
+      "fps": 31.10973533508745,
+      "frameMs": 32.14427860696517,
+      "p95FrameMs": 64.80000001192093,
+      "cesiumCpuMs": 7.234158416343208,
+      "gpuRenderMs": 14.516971414141409,
+      "gpuTimerSupported": true,
+      "gpuSamples": 198,
+      "jsMs": 2484.429999999996,
+      "taskMs": 2701.408000000001,
+      "commits": 20,
+      "heap": {
+        "used": 248033793,
+        "total": 310040729
+      },
+      "entities": 74,
+      "dataSources": [
+        {
+          "name": "satellite-orbital-tracks",
+          "entities": 0
+        },
+        {
+          "name": "user-navigation-track",
+          "entities": 0
+        },
+        {
+          "name": "global-seaports",
+          "entities": 23
+        }
+      ],
+      "primitives": [
+        {
+          "type": "ta",
+          "length": 0
+        },
+        {
+          "type": "Gl",
+          "length": 360
+        },
+        {
+          "type": "ta",
+          "length": 860
+        },
+        {
+          "type": "ta",
+          "length": 1114
+        },
+        {
+          "type": "ta",
+          "length": 100
+        },
+        {
+          "type": "zo",
+          "length": 4
+        },
+        {
+          "type": "ta",
+          "length": 309
+        }
+      ],
+      "commands": 379,
+      "textureCount": 0,
+      "shaderCount": 75,
+      "resolutionScale": 0.95,
+      "canvas": [
+        1368,
+        855
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": false,
+          "scale": 1
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": false,
+          "scale": 1
+        }
+      ],
+      "networkRequests": null,
+      "jsonParseMs": [
+        4.600000023841858
+      ]
+    }
+  ]
+}

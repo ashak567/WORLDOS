@@ -1,0 +1,289 @@
+{
+  "at": "2026-12-13T10:45:04.002Z",
+  "url": "https://worldos-two.vercel.app/",
+  "assets": [
+    "/assets/index-C90l9eYC.js"
+  ],
+  "rotationMoved": true,
+  "rotationRadians": -0.07221450000017882,
+  "target": {
+    "id": "my-rapid-penang:PLW5916",
+    "mode": "bus"
+  },
+  "picked": {
+    "selected": "transit"
+  },
+  "assistantOpened": 1,
+  "anchoredDuringDrag": true,
+  "navigationOpened": 1,
+  "google": {
+    "tilesets": [],
+    "terrain": "s0"
+  },
+  "errors": [],
+  "endpoints": {
+    "transit/feeds": {
+      "http": 200,
+      "status": "partial",
+      "as_of": "2026-12-13T10:45:09.952450+00:00",
+      "total": 329,
+      "feeds": [
+        {
+          "id": "fi-digitraffic",
+          "count": 117,
+          "stale_count": 0,
+          "status": "partial",
+          "error": null
+        },
+        {
+          "id": "my-ktmb",
+          "count": 7,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        },
+        {
+          "id": "my-rapid-kl",
+          "count": 57,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        },
+        {
+          "id": "my-rapid-penang",
+          "count": 148,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        }
+      ]
+    },
+    "transit/vehicles?mode=train": {
+      "http": 200,
+      "status": "partial",
+      "as_of": "2026-12-13T10:45:21.486179+00:00",
+      "total": 124,
+      "count": 124,
+      "feeds": [
+        {
+          "id": "fi-digitraffic",
+          "count": 117,
+          "stale_count": 0,
+          "status": "partial",
+          "error": null
+        },
+        {
+          "id": "my-ktmb",
+          "count": 7,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        }
+      ]
+    },
+    "transit/vehicles?mode=bus": {
+      "http": 200,
+      "status": "fresh",
+      "as_of": "2026-12-13T10:45:29.185556+00:00",
+      "total": 205,
+      "count": 205,
+      "feeds": [
+        {
+          "id": "my-rapid-kl",
+          "count": 57,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        },
+        {
+          "id": "my-rapid-penang",
+          "count": 148,
+          "stale_count": 0,
+          "status": "fresh",
+          "error": null
+        }
+      ]
+    }
+  },
+  "renderScenes": [
+    {
+      "name": "helsinki",
+      "transitLoaded": 329,
+      "aboveHorizon": 116,
+      "shownSources": [
+        "Fintraffic / digitraffic.fi"
+      ],
+      "depthEnabled": true,
+      "renderedTerrainTiles": 5,
+      "layers": [
+        {
+          "url": "/cesium/Assets/Textures/NaturalEarthII/{z}/{x}/{reverseY}.jpg",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": true
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg",
+          "show": false,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://tilecache.rainviewer.com/v2/radar/5247a844c382/512/{z}/{x}/{y}/2/1_1.png",
+          "show": true,
+          "alpha": 0.7,
+          "discardPolicy": false
+        }
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": true,
+          "ready": true
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "ready": true
+        }
+      ]
+    },
+    {
+      "name": "malaysia",
+      "transitLoaded": 329,
+      "aboveHorizon": 212,
+      "shownSources": [
+        "Government of Malaysia / KTMB",
+        "Government of Malaysia / Prasarana"
+      ],
+      "depthEnabled": true,
+      "renderedTerrainTiles": 3,
+      "layers": [
+        {
+          "url": "/cesium/Assets/Textures/NaturalEarthII/{z}/{x}/{reverseY}.jpg",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": true
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg",
+          "show": false,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://tilecache.rainviewer.com/v2/radar/5247a844c382/512/{z}/{x}/{y}/2/1_1.png",
+          "show": true,
+          "alpha": 0.7,
+          "discardPolicy": false
+        }
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": true,
+          "ready": true
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "ready": true
+        }
+      ]
+    },
+    {
+      "name": "karnataka",
+      "transitLoaded": 329,
+      "aboveHorizon": 0,
+      "shownSources": [],
+      "depthEnabled": true,
+      "renderedTerrainTiles": 31,
+      "layers": [
+        {
+          "url": "/cesium/Assets/Textures/NaturalEarthII/{z}/{x}/{reverseY}.jpg",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": true
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          "show": true,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_CityLights_2012/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg",
+          "show": false,
+          "alpha": 1,
+          "discardPolicy": false
+        },
+        {
+          "url": "https://tilecache.rainviewer.com/v2/radar/5247a844c382/512/{z}/{x}/{y}/2/1_1.png",
+          "show": true,
+          "alpha": 0.7,
+          "discardPolicy": false
+        }
+      ],
+      "clouds": [
+        {
+          "name": "czm_rainfall_fx",
+          "enabled": true,
+          "ready": true
+        },
+        {
+          "name": "worldos_volumetric_clouds",
+          "enabled": true,
+          "ready": true
+        }
+      ]
+    }
+  ]
+}

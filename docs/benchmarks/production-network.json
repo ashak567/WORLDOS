@@ -1,0 +1,386 @@
+{
+  "at": "2026-12-13T10:49:07.571Z",
+  "url": "https://worldos-two.vercel.app/",
+  "state": {
+    "tilesets": [],
+    "mode": "google-3d",
+    "errors": null
+  },
+  "requestCounts": {
+    "/transit/india/status": 1,
+    "/routing/hubs": 1,
+    "/routing/conflict-zones": 1,
+    "/geometries": 1,
+    "/observations": 1,
+    "/events": 1,
+    "/events/live": 2,
+    "/alerts": 1,
+    "/cameras": 1,
+    "/infrastructure": 1,
+    "/transit/vehicles": 3,
+    "/context/live": 1,
+    "/places/discover": 6,
+    "/context": 6,
+    "/aircraft/states": 2,
+    "/maritime/vessels": 3,
+    "/space/satellites": 2,
+    "/weather/live": 4
+  },
+  "maxActive": {
+    "/transit/india/status": 1,
+    "/routing/hubs": 1,
+    "/routing/conflict-zones": 1,
+    "/geometries": 1,
+    "/observations": 1,
+    "/events": 1,
+    "/events/live": 1,
+    "/alerts": 1,
+    "/cameras": 1,
+    "/infrastructure": 1,
+    "/transit/vehicles": 1,
+    "/context/live": 1,
+    "/places/discover": 2,
+    "/context": 2,
+    "/aircraft/states": 1,
+    "/maritime/vessels": 1,
+    "/space/satellites": 1,
+    "/weather/live": 1
+  },
+  "responses": [
+    {
+      "url": "https://fonts.googleapis.com/css2",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/routing/hubs",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/transit/india/status",
+      "status": 404
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/1/0/0/2/2",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/0/0/0",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/2/0/0/4/4",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/events/live",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/infrastructure",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/1/1/0",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/1/0/1",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/1/1/1",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/alerts",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/observations",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/cameras",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/routing/conflict-zones",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/transit/vehicles",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/geometries",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/1/0/0",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/events",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/space/satellites",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/maritime/vessels",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context/live",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/3/0/0/8/8",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/2/1/2",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/2/2/2",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/2/1/3",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/4/0/0/16/16",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/3/3/5",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/5/0/0/32/32",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/4/7/11",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/6/0/0/64/64",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/5/14/22",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/7/0/0/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/6/29/45",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/8/0/128/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/7/59/91",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/9/128/256/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/weather/live",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/8/118/183",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/10/384/640/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/9/237/366",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/11/896/1408/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/10/474/732",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/12/1792/2816/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/11/949/1465",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/13/3712/5760/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/12/1899/2930",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/12/1899/2931",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/12/1898/2931",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/12/1898/2930",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/13/3798/5862",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/13/3797/5861",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/13/3797/5862",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/13/3798/5861",
+      "status": 200
+    },
+    {
+      "url": "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tilemap/14/7552/11648/128/128",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/maritime/vessels",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/weather/live",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://tile.googleapis.com/v1/3dtiles/root.json",
+      "status": 403
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/transit/vehicles",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/weather/live",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/weather/live",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/places/discover",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/maritime/vessels",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/space/satellites",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/transit/vehicles",
+      "status": 200
+    },
+    {
+      "url": "https://worldos-api.onrender.com/events/live",
+      "status": 200
+    }
+  ],
+  "failed": [
+    {
+      "url": "https://worldos-api.onrender.com/context",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://worldos-api.onrender.com/aircraft/states",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://view.eumetsat.int/geoserver/wms",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://view.eumetsat.int/geoserver/wms",
+      "error": "net::ERR_ABORTED"
+    },
+    {
+      "url": "https://view.eumetsat.int/geoserver/wms",
+      "error": "net::ERR_ABORTED"
+    }
+  ],
+  "errors": []
+}

@@ -7,6 +7,7 @@ const context=await browser.newContext({viewport:{width:1440,height:900},ignoreH
 const page=await context.newPage();
 const errors=[]; page.on('pageerror',e=>errors.push(e.message));
 await page.addInitScript(()=>{
+  performance.setResourceTimingBufferSize(20000);
   window.__profile={commits:0,fetches:[],longTasks:[],frames:[]};
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__={supportsFiber:true,inject:()=>1,onCommitFiberRoot:()=>window.__profile.commits++,onCommitFiberUnmount:()=>{}};
   new PerformanceObserver(list=>window.__profile.longTasks.push(...list.getEntries().map(e=>({start:e.startTime,duration:e.duration})))).observe({type:'longtask',buffered:true});
