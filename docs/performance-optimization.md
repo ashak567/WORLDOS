@@ -95,7 +95,7 @@ It now uses Cesium's ArcGIS provider with the service metadata and discard
 policy so unavailable child imagery can fall back to available ancestors.
 Observed IR overview imagery fades off near ground instead of being painted
 across nearby land. The volumetric pass also clips analytically against Earth
-when terrain depth is absent. Low-angle visual verification remains in progress.
+when terrain depth is absent. The volume uses stable midpoint integration (no random per-pixel jitter without a temporal accumulator), and grazing rays receive extra distance-based samples to avoid salt-and-pepper noise and undersampling. Local warmed Karnataka view shows complete available terrain imagery without foreign transit markers. External imagery still needs network loading time.
 
 The first Vercel source preview is dpl_BTmMiEJmGQgf4aKbJZLuthMHgmBi.
 GitHub writes return HTTP 403 for this integration; the user will have

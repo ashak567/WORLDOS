@@ -3,7 +3,8 @@
  *
  * Technical approach informed by the MIT-licensed Cesium Volumetric Cloud Lab
  * (Copyright (c) 2026 Tatsuya Ogawa) and Three.js / three-geospatial Beer optical depth references.
- * Rendered as a single crisp PostProcessStage layered atop observed EUMETSAT IR data ("SIMULATED").
+ * Rendered as a reduced-resolution volume with a full-resolution composite.
+ * Cloud morphology is illustrative; the EUMETSAT overview and mask are observed data.
  */
 import {
   Cartesian3,
@@ -203,8 +204,11 @@ void main() {
 
   float maxMarchDist = 110000.0;
   float segLen = min(t1 - t0, maxMarchDist);
-  float fSteps = float(u_stepCount);
-  float jitter = hash31(vec3(gl_FragCoord.xy, 17.0)) - 0.5;
+  // Grazing rays cross tens of kilometres of cloud. Keep their integration stable
+  // even when a low quality preset uses fewer samples for short vertical rays.
+  int rayStepCount = min(48, max(u_stepCount, int(ceil(segLen / 2400.0))));
+  float fSteps = float(rayStepCount);
+  // Stable midpoint integration avoids screen-space salt-and-pepper noise without a temporal accumulator.
   vec3 sunDir = normalize(czm_sunDirectionWC);
 
   float cosVL = dot(-rayDir, sunDir);
@@ -214,13 +218,13 @@ void main() {
   vec3 radiance = vec3(0.0);
 
   for (int i = 0; i < 48; i++) {
-    if (i >= u_stepCount || transmittance < 0.03) break;
+    if (i >= rayStepCount || transmittance < 0.03) break;
     float r0 = float(i) / fSteps;
     float r1 = (float(i) + 1.0) / fSteps;
     float w0 = (exp2(r0 * 2.6) - 1.0) / 5.0628;
     float w1 = (exp2(r1 * 2.6) - 1.0) / 5.0628;
     float stepLen = segLen * (w1 - w0);
-    float distAlong = t0 + segLen * mix(w0, w1, 0.5 + jitter * 0.6);
+    float distAlong = t0 + segLen * mix(w0, w1, 0.5);
     vec3 pos = u_cameraPosition + rayDir * distAlong;
     float dens = sampleCloudDensity(pos);
     if (dens > 0.002) {
