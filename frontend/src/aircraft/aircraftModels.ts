@@ -55,7 +55,7 @@ export class AircraftModelLayer {
         entry.item = item;
         entry.model.id = { _worldosType: 'aircraft', _worldosData: item.state };
         entry.model.modelMatrix = this.matrix(item);
-        item.billboard.show = false;
+        item.billboard.show = !entry.model.ready;
       } else if (!this.pending.has(id)) {
         void this.load(id, item);
       }
@@ -66,7 +66,7 @@ export class AircraftModelLayer {
     this.visible = visible;
     for (const { model, item } of this.loaded.values()) {
       model.show = visible;
-      item.billboard.show = false;
+      item.billboard.show = visible && !model.ready;
     }
   }
 
@@ -91,7 +91,14 @@ export class AircraftModelLayer {
       }
       this.viewer.scene.primitives.add(model);
       this.loaded.set(id, { model, item });
-      item.billboard.show = false;
+      model.readyEvent.addEventListener(() => {
+        if (this.loaded.get(id)?.model === model && this.visible) this.loaded.get(id)!.item.billboard.show = false;
+      });
+      model.errorEvent.addEventListener((error: unknown) => {
+        console.warn('WORLDOS aircraft model render failed', id, error);
+        if (this.loaded.get(id)?.model === model) this.remove(id);
+      });
+      item.billboard.show = !model.ready;
       this.viewer.scene.requestRender();
     } catch (error) {
       // A failed asset leaves the verified observation and its billboard intact.

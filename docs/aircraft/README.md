@@ -78,7 +78,20 @@ still require a controlled conversion for optimized PBR delivery. The review-onl
 basic metallic/roughness factors. It does not implement FlightGear's shaders,
 animation states, cabin or airline rights. It is not a finished production asset
 pipeline. The A320-216 source and textures came from `legoboyvdlp/A320-family`
+commit `098c98403c0ddd126681ecf3cb10c1761494153d`
 under GPLv2; the converted GLB has not been distributed with WORLDOS.
+
+## Type metadata source investigated
+
+Mictronics `aircraft-database` commit `39ccb700a2b1f3f5e8ad473091fdf17a2750fac2`
+ships a 4.44 MB ZIP of ICAO24-keyed registration and ICAO type entries under ODC-By.
+The archive includes source-backed A320 and B738 records. It is community-maintained,
+not an operator or airworthiness authority; an entry may be missing, stale or wrong.
+It has **not** been wired to the production backend or marked as verified in the
+API. Any future enrichment must carry the publisher, snapshot revision and
+record locator, attribute the database wherever the data is shown, and reject
+conflicting or malformed types. OpenSky's legacy metadata database is described
+by its publisher as stale and unlicensed, so it was not copied.
 
 ## Promotion checklist for every exact variant
 
