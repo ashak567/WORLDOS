@@ -1205,14 +1205,54 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       }, 220);
     };
 
-    viewer.camera.moveEnd.addEventListener(emitCameraBounds);
+    let settlePumpTimer: number | null = null;
+    const stopSettlePump = () => {
+      if (settlePumpTimer !== null) {
+        window.clearInterval(settlePumpTimer);
+        settlePumpTimer = null;
+      }
+    };
+    const startSettlePump = () => {
+      if (viewer.isDestroyed()) return;
+      stopSettlePump();
+      let ticks = 0;
+      let stableLoadedCount = 0;
+      settlePumpTimer = window.setInterval(() => {
+        if (viewer.isDestroyed()) {
+          stopSettlePump();
+          return;
+        }
+        ticks++;
+        if (ticks >= 8 && viewer.scene.globe.tilesLoaded) {
+          stableLoadedCount++;
+        } else {
+          stableLoadedCount = 0;
+        }
+        if (stableLoadedCount >= 3 || ticks >= 90) {
+          stopSettlePump();
+          return;
+        }
+        viewer.scene.requestRender();
+      }, 45);
+    };
+
+    const onCameraMovedStartSettle = () => {
+      emitCameraBounds();
+      startSettlePump();
+    };
+    viewer.camera.percentageChanged = 0.02;
+    viewer.camera.changed.addEventListener(onCameraMovedStartSettle);
+    viewer.camera.moveEnd.addEventListener(onCameraMovedStartSettle);
     const onTileLoadProgress = (queued: number) => {
       if (!viewer.isDestroyed() && (queued === 0 || queued % 3 === 0)) {
         viewer.scene.requestRender();
+        if (queued > 0 && settlePumpTimer === null) {
+          startSettlePump();
+        }
       }
     };
     viewer.scene.globe.tileLoadProgressEvent.addEventListener(onTileLoadProgress);
-    emitCameraBounds();
+    onCameraMovedStartSettle();
 
     // Persistent data source for 3D satellite orbital tracks (isolated from entities.removeAll)
     const tracksDs = new CustomDataSource('satellite-orbital-tracks');
@@ -1592,12 +1632,14 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       canvas.removeEventListener('wheel', wheelInteraction);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointerup', endInteraction);
+      stopSettlePump();
       if (!viewer.isDestroyed()) {
         try {
           viewer.scene.renderError.removeEventListener(onSceneRenderError);
           viewer.scene.preRender.removeEventListener(onPreRenderAnim);
           viewer.scene.preUpdate.removeEventListener(requestAnimationRender);
-          viewer.camera.moveEnd.removeEventListener(emitCameraBounds);
+          viewer.camera.changed.removeEventListener(onCameraMovedStartSettle);
+          viewer.camera.moveEnd.removeEventListener(onCameraMovedStartSettle);
           viewer.scene.globe.tileLoadProgressEvent.removeEventListener(onTileLoadProgress);
         } catch {}
       }
