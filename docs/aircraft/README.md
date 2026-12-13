@@ -1,0 +1,87 @@
+# Aircraft asset intake and status (13 December 2026)
+
+The live Cesium globe keeps its aircraft billboards. **Accepted close-up assets: 0 / 25.**
+The model layer is dormant until an exact ICAO variant passes visual, technical and
+rights review. The current OpenSky-based aircraft state does not include an evidenced
+ICAO type designator, so a callsign, airline, country or ADS-B category cannot be
+used to choose an exact model. The aircraft's ICAO24 is an address, not its type.
+
+## Target catalog
+
+| Family | ICAO Doc 8643 target designators | Intake status |
+| --- | --- | --- |
+| Airbus | A319, A320, A321, A20N, A21N, A332, A333, A359, A388 | pending |
+| Boeing | B738, B38M, B39M, B744, B748, B763, B772, B77W, B788, B789 | pending |
+| ATR | AT45, AT76 | pending |
+| Embraer | E170, E75L, E190, E195 | pending |
+
+Check each mapping against the current ICAO Doc 8643 database when a candidate is
+promoted. In particular, a 737-800 is not a 737 MAX 8; a 777-300 is not necessarily
+a 777-300ER; an A320ceo is not an A320neo. No cross-variant fallback is allowed.
+
+## Source audit
+
+| Source | Actual files/rights found | Decision |
+| --- | --- | --- |
+| Flightradar24/fr24-3d-models | 41 model entries at commit `dd53267690c6a4ecbb290a3acf0284333a5d68a9`, including A320, B738, ATR42 and E190; README says GPLv2 for aircraft except named novelty models. Sampled GLBs are **glTF 1.0** with legacy materials. Credits identify upstream FGMEMBERS models. | Candidate geometry only; conversion, visual QA and GPL corresponding source delivery required. |
+| FGMEMBERS organization | Multiple independent FlightGear aircraft repos cited upstream. License and authorship vary by individual aircraft. | Audit the specific original mesh, paintkit and textures before using. |
+| amvlab/aircraft-models | Five plain commercial GLBs: A320, A350, A380, B737, B787, CC BY 4.0, commit `91d835e8e851b2317fe79af291c9fed6153fd525`. They are generic families, not documented exact ICAO variants. | Compact mid-distance *candidates*, rejected for close-up quality and exact-type use pending rendered QA. |
+| legoboyvdlp/A320-family | FlightGear simulation; LICENSE and README.copyright.md specify GPLv2; large mixed simulator project. | Do not copy directly; extract only mesh/texture with provenance and GPL review if pursued. |
+| Bombbird2001/A320Family | FlightGear A318/A319/A320/A321 and neo configurations; GPLv2 LICENSE. | Same conversion, rights and QA gate. |
+| IskenderWang/787-family | FlightGear 787-8/-9/-10 configurations; GPLv2 LICENSE, very large project. | Same conversion, rights and QA gate. |
+| franck-vmd/Boeing-777-Flightgear and -2048 | FlightGear 777 variants, each GPLv2 LICENSE, very large projects. | Same conversion, rights and QA gate; 2048 textures alone do not certify PBR/LOD. |
+| naviat-dev/FG-Liveries | FlightGear airline texture collection; GPLv2 LICENSE. | Do not ship airline marks without separate rights and exact UV/model compatibility review. |
+| Pilot2938/Pilot2938-FG-liveries | FlightGear airline texture collection; GPLv2 LICENSE; README names many variants and says A320 textures are being reworked. | Do not ship airline marks without separate rights and exact UV/model compatibility review. |
+| flybywiresim/aircraft | Large Flight Simulator project, GPLv3 repository LICENSE; separate content/dependency rights require per-file review. | Visual/technical reference only; no assets copied. |
+
+The presence of GPL does not ban commercial use. Redistribution of converted GPL
+meshes/textures requires the applicable license notices, attribution and complete
+corresponding editable source/conversion process; whether mixing into WORLDOS has
+additional license implications needs legal review. A GitHub README is not proof of
+rights to every third-party texture or airline mark. Do not copy simulator scenery,
+cockpit or sounds simply because a repository is public.
+
+## Structural sample (actual downloaded bytes)
+
+| GLB | Bytes | glTF | Triangles | Materials | Textures | Normal maps |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| amvlab A320 plain | 250,472 | 2.0 | 5,229 | 1 | 1 | 0 |
+| amvlab A350 plain | 221,828 | 2.0 | 3,710 | 1 | 1 | 0 |
+| amvlab A380 plain | 239,072 | 2.0 | 3,338 | 1 | 1 | 0 |
+| amvlab B737 plain | 174,108 | 2.0 | 2,670 | 1 | 1 | 0 |
+| amvlab B787 plain | 200,652 | 2.0 | 3,378 | 1 | 1 | 0 |
+| FR24 A320 | 1,199,839 | 1.0 | 23,600 | 33 | 1 | 0 |
+| FR24 ATR42 | 3,229,535 | 1.0 | 23,898 | 7 | 3 | 0 |
+| FR24 E190 | 2,620,313 | 1.0 | 20,424 | 15 | 4 | 0 |
+
+Reproduce with `python scripts/audit-aircraft-glb.py <file.glb> ...`. File-size
+and triangle counts do **not** establish visual quality; no rendered screenshot was
+accepted. A local Cesium render attempt was blocked by automatic approval review
+because an unrelated external telemetry request had an unestablished payload. The
+dependency install suffered the same external egress denial. No screenshot is
+presented as a successful model render.
+
+## Promotion checklist for every exact variant
+
+1. Record original author, file path, commit SHA, individual geometry/texture rights,
+   trademark rights, attribution and source-distribution URL. Reject ambiguous files.
+2. Inspect exterior from top, side, nose, rear and close-up in a **real Cesium render**.
+   Verify dimensions, engine count/shape, winglets, windows, gear and UV alignment.
+   Save actual rendered screenshots per accepted designator under `docs/aircraft/qa/`.
+3. Convert source to glTF 2.0 GLB in aircraft-local metres with +Z up and a documented
+   forward axis; bake PBR base color, roughness/metalness and normal maps. Validate
+   geometry, scale, transforms, normals, material fidelity and clearances in Cesium.
+4. Create distinct close/medium LODs and optimized, correctly color-spaced KTX2
+   textures. Measure network bytes, decode time, geometry, GPU memory and visual
+   transitions on a budget phone, integrated GPU and desktop GPU.
+5. Add the approved URL and calibration to `ACCEPTED_AIRCRAFT_ASSETS`, plus its QA
+   screenshot, source revision and attribution. Do not map a family name to an exact
+   ICAO variant without an independently verified model identity.
+6. Connect a lawful, evidence-backed aircraft metadata source keyed by ICAO24 to
+   supply `icao_type_designator`, `icao_type_source`, `icao_type_evidence_locator`,
+   and `icao_type_verified`. Preserve source freshness and allow the marker fallback.
+7. Test both billboards at planetary distance and bounded on-demand close-up loads,
+   picking, camera movement, cockpit mode, offline errors and GPU/context loss.
+
+Cabin and seats need a separate interior asset and airline seat map with provenance;
+an exterior mesh cannot imply a specific cabin configuration.

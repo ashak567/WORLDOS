@@ -222,6 +222,11 @@ export type AircraftState = {
   confidence?: number;
   attributes: {
     icao24?: string;
+    /** Exact ICAO Doc 8643 type, only when a separate evidence-backed source supplies it. */
+    icao_type_designator?: string | null;
+    icao_type_source?: string | null;
+    icao_type_evidence_locator?: string | null;
+    icao_type_verified?: boolean;
     callsign?: string | null;
     origin_country?: string;
     baro_altitude?: number | null;

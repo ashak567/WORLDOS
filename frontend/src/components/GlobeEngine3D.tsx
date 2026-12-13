@@ -110,6 +110,7 @@ import {
   getQualitySettings,
 } from '../cesium/atmosphereEngine';
 import { EntityLayers } from '../cesium/entityLayers';
+import { AircraftModelLayer, hasAcceptedAircraftModels } from '../aircraft/aircraftModels';
 import { aboveWgs84Horizon } from '../cesium/horizonVisibility';
 import { PerformanceQualityController } from '../cesium/performanceQuality';
 import { VolumetricCloudController, createVolumetricCloudStage } from '../cesium/volumetricCloudsStage';
@@ -474,6 +475,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         if (satelliteTracksSourceRef.current) satelliteTracksSourceRef.current.show = false;
         if (seaportsSourceRef.current) seaportsSourceRef.current.show = false;
         if (aircraftBillboardsRef.current) aircraftBillboardsRef.current.show = false;
+        aircraftModelsRef.current?.setVisible(false);
         if (cameraBillboardsRef.current) cameraBillboardsRef.current.show = false;
         if (windPolylinesRef.current) windPolylinesRef.current.show = false;
         if (geojsonSourceRef.current) geojsonSourceRef.current.show = false;
@@ -591,6 +593,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           seaportsSourceRef.current.show = maritimeOn;
         }
         if (aircraftBillboardsRef.current) aircraftBillboardsRef.current.show = true;
+        aircraftModelsRef.current?.setVisible(true);
         if (cameraBillboardsRef.current) cameraBillboardsRef.current.show = true;
         if (windPolylinesRef.current) windPolylinesRef.current.show = windEnabled;
         if (geojsonSourceRef.current) geojsonSourceRef.current.show = true;
@@ -626,6 +629,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
   const selectedHighlightRef = useRef<{ entity: any; billboard?: any; width: number; height: number; tracks: any[] } | null>(null);
   const selectedAircraftTrackRef = useRef<any>(null);
   const aircraftBillboardsRef = useRef<BillboardCollection | null>(null);
+  const aircraftModelsRef = useRef<AircraftModelLayer | null>(null);
   const satelliteBillboardsRef = useRef<BillboardCollection | null>(null);
   const satelliteTracksSourceRef = useRef<CustomDataSource | null>(null);
   const aircraftKinematicsRef = useRef<AircraftKinematicState[]>([]);
@@ -1317,6 +1321,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         item.lon = ((item.lon + dLon + 540.0) % 360.0) - 180.0;
         item.billboard.position = Cartesian3.fromDegrees(item.lon, item.lat, item.altMeters, Ellipsoid.WGS84, animationPosition);
       }
+      aircraftModelsRef.current?.update(false, now, qualityProfileRef.current, isMobileRef.current);
 
       // Live First-Person Cockpit Camera Locking (Pilot View at 60 FPS)
       if (cockpitAircraftRef.current) {
@@ -1697,6 +1702,8 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       selectedHighlightRef.current = null;
       selectedAircraftTrackRef.current = null;
       aircraftBillboardsRef.current = null;
+      aircraftModelsRef.current?.dispose();
+      aircraftModelsRef.current = null;
       satelliteBillboardsRef.current = null;
       if (!viewer.isDestroyed()) {
         try {
@@ -2194,6 +2201,16 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       aircraftBillboards.removeAll();
       aircraftKinematicsRef.current = [];
     }
+
+    if (hasAcceptedAircraftModels && !aircraftModelsRef.current) aircraftModelsRef.current = new AircraftModelLayer(viewer);
+    aircraftModelsRef.current?.sync(aircraftKinematicsRef.current.map(item => ({
+      id: item.billboard.id?._worldosData?.entity_id || item.billboard.id?._worldosData?.id,
+      state: item.billboard.id._worldosData as AircraftState,
+      position: item.billboard.position,
+      billboard: item.billboard,
+      heading: item.trackDeg,
+    })), qualityProfileRef.current, isMobileRef.current);
+    aircraftModelsRef.current?.setVisible(!cockpitAircraftRef.current);
 
     viewer.scene.requestRender();
   }, [aircraft, layerVisibilityKey, webglStatus]);
