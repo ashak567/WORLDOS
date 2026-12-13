@@ -1,0 +1,119 @@
+{
+  "aircraft_type": "A320",
+  "variant": "A320-216 CEO (CFM56-5B, Wingtip Fence)",
+  "source_repo": "https://github.com/legoboyvdlp/A320-family",
+  "source_commit": "098c98403c0ddd126681ecf3cb10c1761494153d",
+  "pose": "airborne_gear_retracted",
+  "notes": [
+    "Reproduces airborne state from Models/Fuselage/fuselage.xml and Models/Fuselage/a320.cfm.xml at gear/gear[*]/position-norm=0.0, door-* = 0.0, systems/hydraulic/sources/rat/arm-position=0.0.",
+    "Excludes ground static cones/chocks/covers (Static-Elements), internal cargo container (ULD45), zero-selected mechanisms (/fdm/jsbsim/zero), Sharklets (variant exclusivity for CEO wingtip fences), and translucent spin-blur discs (to keep sculpted titanium fan blades sharp)."
+  ],
+  "exclude_objects": [
+    "Static-Elements",
+    "ULD45",
+    "MLGLockstayActuatorL1",
+    "MLGLockstayActuatorL2",
+    "MLGLockstayActuatorR1",
+    "MLGLockstayActuatorR2",
+    "FlapMechanismL",
+    "FlapMechanismR",
+    "Sharklet",
+    "navglass.sharklet",
+    "FanSpinningCFM56L",
+    "FanSpinningCFM56R"
+  ],
+  "transforms": [
+    {
+      "name": "A320_RAT_stow",
+      "source_ref": "Models/Fuselage/fuselage.xml systems/hydraulic/sources/rat/arm-position=0.0 (factor=-90, offset-deg=90)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": ["Rat", "RatSpinner"],
+      "p1": [-2.58751, -1.68915, -2.20464],
+      "p2": [-2.58751, -1.59255, -2.23052],
+      "angle_deg": 90.0
+    },
+    {
+      "name": "A320_NLG_retract",
+      "source_ref": "Models/Fuselage/fuselage.xml gear/gear[0]/position-norm=0.0 (interp 0.2->90.0)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "NLGFitting",
+        "NLGFitting.Placards",
+        "NLGFittingLower",
+        "NLGFittingLower.Placards",
+        "NLGFittingPanel",
+        "NLGSlidingTubeAxle",
+        "NLGWheels",
+        "NLGTorqueLink1",
+        "NLGTorqueLink2",
+        "NLGDragStrutAssembly1",
+        "NLGDragStrutAssembly2",
+        "NLGLockStay1",
+        "NLGLockStay2",
+        "NurbsPath.002",
+        "NurbsPath.003",
+        "NurbsPath.004",
+        "NurbsPath.005"
+      ],
+      "p1": [-13.3241, -0.47053, -2.01238],
+      "p2": [-13.3241, 0.4696, -2.01238],
+      "angle_deg": 90.0
+    },
+    {
+      "name": "A320_MLG_left_retract",
+      "source_ref": "Models/Fuselage/fuselage.xml gear/gear[1]/position-norm=0.0 (interp 0.2->-81.11)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "MLGFittingL",
+        "MLGFittingL.Placards",
+        "MLGWheelsL",
+        "MLGCablesL1",
+        "MLGCablesL2",
+        "MLGSlidingTubeAxleL",
+        "SideStayL1",
+        "SideStayL2",
+        "MLGLockStayL1",
+        "MLGLockStayL2",
+        "MLGTorqueLinkL1",
+        "MLGTorqueLinkL2",
+        "MLGSlaveLinkL1",
+        "MLGSlaveLinkL2",
+        "MLGWingDoorL1",
+        "MLGWingDoorL1.Inner"
+      ],
+      "p1": [-1.35004, -3.84617, -1.05491],
+      "p2": [-2.02267, -3.85672, -1.17403],
+      "angle_deg": -81.11
+    },
+    {
+      "name": "A320_MLG_right_retract",
+      "source_ref": "Models/Fuselage/fuselage.xml gear/gear[2]/position-norm=0.0 (interp 0.2->81.11)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "MLGFittingR",
+        "MLGFittingR.Placards",
+        "MLGWheelsR",
+        "MLGCablesR1",
+        "MLGCablesR2",
+        "MLGSlidingTubeAxleR",
+        "SideStayR1",
+        "SideStayR2",
+        "MLGLockStayR1",
+        "MLGLockStayR2",
+        "MLGTorqueLinkR1",
+        "MLGTorqueLinkR2",
+        "MLGSlaveLinkR1",
+        "MLGSlaveLinkR2",
+        "MLGWingDoorR1",
+        "MLGWingDoorR1.Inner"
+      ],
+      "p1": [-1.35004, 3.84613, -1.05492],
+      "p2": [-2.02267, 3.85668, -1.17404],
+      "angle_deg": 81.11
+    }
+  ]
+}

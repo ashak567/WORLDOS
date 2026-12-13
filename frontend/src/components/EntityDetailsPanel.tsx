@@ -510,8 +510,20 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
 
     const depAirport = attr.departure_airport;
     const destAirport = attr.destination_airport;
+    const typeCode = attr.icao_type_designator;
+    const typeModel = attr.icao_type_model_name;
+    const typeDisplay = attr.icao_type_conflict
+      ? `Conflict (${(attr.icao_type_conflicting_sources || []).join(' vs ') || 'Disputed sources'})`
+      : typeCode
+        ? `${typeCode}${typeModel ? ` · ${typeModel}` : ''} (${attr.icao_type_verified ? 'Verified' : 'Unverified / Inferred'})`
+        : attr.icao_type_status === 'SIMULATED_FEED'
+          ? 'Simulated Flight (Unverified)'
+          : 'Unknown / Unverified';
 
     properties = {
+      'Aircraft Type (ICAO)': typeDisplay,
+      'Airframe Registration': attr.icao_type_registration || undefined,
+      'Type Attribution': attr.icao_type_source || undefined,
       'Departure Airport': depAirport ? `${depAirport.iata || depAirport.icao} · ${depAirport.name} (${depAirport.city}, ${depAirport.country})` : undefined,
       'Departure Time': attr.departure_time_formatted || (attr.departure_time ? `${new Date(attr.departure_time).toUTCString()}` : undefined),
       'Destination Airport': destAirport ? `${destAirport.iata || destAirport.icao} · ${destAirport.name} (${destAirport.city}, ${destAirport.country})` : undefined,

@@ -1,0 +1,111 @@
+{
+  "aircraft_type": "B738",
+  "variant": "Boeing 737-800 (Blended Winglets, CFM56-7B)",
+  "source_repo": "https://github.com/FGMEMBERS/737-800",
+  "source_commit": "9126249dd0236479ad723f3e7c4c7139455c7d81",
+  "pose": "airborne_gear_retracted",
+  "notes": [
+    "Reproduces airborne state from Models/NoseGear.xml, Models/LWing.xml, and Models/RWing.xml at gear/gear[*]/position-norm=0.0.",
+    "Nose gear retracts +120 deg into closed nose wheel well behind closed lhngdoor/rhngdoor.",
+    "Main gear legs & dual wheels retract +81.5/-82.9 deg into open belly wheel wells, authentic to B737-800 where main tires remain exposed/flush in the circular belly fairings.",
+    "Excludes high-poly unlit winglet light bulb spheres (a-light, a-light1) and broken 1 cm stray speck duplicates (dorrhfront_0)."
+  ],
+  "exclude_objects": [
+    "a-light",
+    "a-light1",
+    "dorrhfront_0"
+  ],
+  "transforms": [
+    {
+      "name": "B738_nose_gear_retract",
+      "source_ref": "Models/NoseGear.xml gear/gear[0]/position-norm=0.0 (interp 0.0->120.0)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "nouterstrut",
+        "rhsteercyl",
+        "lhsteercyl",
+        "collar",
+        "nlinkupper",
+        "nlinklower",
+        "nlowerstrut",
+        "noseaxle",
+        "ngtyrerh",
+        "ngrimrh",
+        "ngtyrelh",
+        "ngrimlh"
+      ],
+      "center": [-15.5, 0.0, -1.22],
+      "axis": [0.0, 1.0, 0.0],
+      "angle_deg": 120.0
+    },
+    {
+      "name": "B738_left_main_gear_retract",
+      "source_ref": "Models/LWing.xml gear/gear[1]/position-norm=0.0 (interp 0.0->81.5)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "mgouterstrut",
+        "lhdragstrut",
+        "sidestrutl",
+        "mglhlinkupper",
+        "mglhlinklower",
+        "mglhlowerstrut",
+        "mglhaxle",
+        "mglhtyrelh",
+        "mglhrimlh",
+        "mglhtyrerh",
+        "mglhrimrh",
+        "lhgdmid",
+        "geardoor"
+      ],
+      "center": [-7.2, -2.88, -0.6],
+      "axis": [1.0, 0.0, 0.0],
+      "angle_deg": 81.5
+    },
+    {
+      "name": "B738_left_sidestrut_fold",
+      "source_ref": "Models/LWing.xml sidestrutu position-norm=0.0 (interp 0.0->-44.0)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": ["sidestrutu"],
+      "center": [-7.06, -1.88, -0.61],
+      "axis": [1.0, 0.0, 0.0],
+      "angle_deg": -44.0
+    },
+    {
+      "name": "B738_right_main_gear_retract",
+      "source_ref": "Models/RWing.xml gear/gear[2]/position-norm=0.0 (interp 0.0->-82.9)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": [
+        "mgrhouterstrut",
+        "rhdragstrut",
+        "rhsidestrutl",
+        "mgrhlinkupper",
+        "mgrhlinklower",
+        "mgrhlowerstrut",
+        "mgrhaxle",
+        "mgrhtyrelh",
+        "mgrhrimlh",
+        "mgrhtyrerh",
+        "mgrhrimrh",
+        "rhgdmid",
+        "geardoorrh"
+      ],
+      "center": [-7.2, 2.88, -0.6],
+      "axis": [1.0, 0.0, 0.0],
+      "angle_deg": -82.9
+    },
+    {
+      "name": "B738_right_sidestrut_fold",
+      "source_ref": "Models/RWing.xml rhsidestrutu position-norm=0.0 (interp 0.0->44.0)",
+      "type": "rotate",
+      "source_coords": "fg_xml",
+      "objects": ["rhsidestrutu"],
+      "center": [-7.06, 1.88, -0.61],
+      "axis": [1.0, 0.0, 0.0],
+      "angle_deg": 44.0
+    }
+  ]
+}

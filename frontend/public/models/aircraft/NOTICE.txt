@@ -1,0 +1,47 @@
+WORLDOS 3D Aircraft Asset Attribution & GPLv2 Corresponding Source Notice
+=============================================================================
+
+These runtime glTF 2.0 (.glb) aircraft assets are distributed under the terms of
+the GNU General Public License, version 2 (see COPYING-GPLv2.txt in this directory).
+
+1. A320ceo (ICAO Doc 8643: A320)
+   - Assets: A320-airborne-close.glb, A320-airborne-medium.glb, A320-airborne-far.glb
+   - Upstream Source: https://github.com/legoboyvdlp/A320-family
+   - Pinned Source Revision: 098c98403c0ddd126681ecf3cb10c1761494153d
+   - Upstream License: GNU General Public License v2.0 (GPL-2.0)
+   - Upstream Copyright: Copyright (c) 2025 Josh Davidson, Jonathan Redpath,
+     merspieler, Matthew Maring, Thorsten Herrmann, Semir Gebran
+   - Modifications in WORLDOS:
+     * Converted Models/Fuselage/res/A320-216.ac + CFM56.ac to canonical glTF 2.0
+       (Y-up, Z-forward) with crease-angle normals and ear-clipped polygons.
+     * Applied airborne retraction & exclusion spec from Models/Fuselage/fuselage.xml
+       and Models/Fuselage/a320.cfm.xml (retracted nose & main gear, stowed RAT,
+       closed wheel-well doors, excluded ground chocks/covers Static-Elements, ULD45,
+       and conflicting Sharklets for A320-216 wingtip-fence variant).
+     * Synthesized airline-trademark-free commercial white fuselage/CFM56 livery from
+       SWR-fuselage.png, DAL-fuselage.png, fuselage-dirt.png, CFM56-white.png, and
+       Fuse-Main-Normal.png (no airline wordmarks, flags, or tail registrations).
+
+2. Boeing 737-800 (ICAO Doc 8643: B738)
+   - Assets: B738-airborne-close.glb, B738-airborne-medium.glb, B738-airborne-far.glb
+   - Upstream Source: https://github.com/FGMEMBERS/737-800
+   - Pinned Source Revision: 9126249dd0236479ad723f3e7c4c7139455c7d81
+   - Upstream License: GNU General Public License v2.0 (GPL-2.0)
+   - Upstream Authors (737-ng-set-common.xml / upstream log): David Culp, Syd Adams,
+     Innis Cunningham, Michael Soitanen, Jonathan Redpath, Israel Hernandez
+   - Modifications in WORLDOS:
+     * Assembled Models/737-800.ac, LWing.ac, RWing.ac, HorzStab.ac, VertStab.ac,
+       winglet.ac, and nosegear.ac using upstream blank factory texture (737-800.png).
+     * Applied airborne retraction from Models/NoseGear.xml, LWing.xml, RWing.xml
+       (closed nose gear behind lhngdoor/rhngdoor; retracted main gear legs into wheel
+       wells with flush wheels authentic to B737-800; omitted unlit winglet light spheres).
+
+Corresponding Editable Sources & Conversion Scripts
+---------------------------------------------------
+Complete conversion scripts and declarative XML pose definitions are maintained in
+https://github.com/ashak567/WORLDOS under:
+  - scripts/ac3d_to_glb.py
+  - scripts/synthesize_a320_neutral_livery.py
+  - scripts/build_aircraft_lods.py
+  - scripts/poses/a320-216-airborne.json
+  - scripts/poses/b738-airborne.json

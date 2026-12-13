@@ -119,6 +119,7 @@ from .ingestion.natural_earth import fetch_country_boundary
 from .ingestion.satellites import stable_id as satellite_stable_id
 from .ingestion.fires import fetch_live_firms_anomalies
 from .ingestion.flight_routes import resolve_flight_route
+from .ingestion.aircraft_type_registry import resolve_aircraft_type_metadata
 from .ingestion.opensky import (
     AircraftStateRecord,
     OpenSkyAuthError,
@@ -1290,6 +1291,21 @@ def ingest_opensky_states(
 def _enrich_aircraft_payload(rec: dict[str, Any]) -> dict[str, Any]:
     """Enrich aircraft record with departure/destination airports, departure time, and ETA."""
     attr = rec.setdefault("attributes", {})
+    if "icao_type_status" not in attr:
+        try:
+            raw_cat = attr.get("category")
+            cat_int = int(raw_cat) if raw_cat is not None else None
+            type_meta = resolve_aircraft_type_metadata(
+                icao24=attr.get("icao24") or rec.get("entity_id"),
+                truth_class=str(rec.get("truth_class") or "OBSERVED"),
+                category=cat_int,
+            )
+            for k, v in type_meta.items():
+                if k not in attr or attr[k] is None:
+                    attr[k] = v
+        except Exception as exc:
+            logger.debug("Failed to resolve aircraft type metadata: %s", exc)
+
     if "departure_airport" in attr and "destination_airport" in attr:
         return rec
 
