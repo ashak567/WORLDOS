@@ -1058,6 +1058,13 @@ export async function fetchAircraftStates(
   limit: number = 20_000,
   signal?: AbortSignal
 ): Promise<AircraftState[]> {
+  if (bbox && bbox.min_lon > bbox.max_lon) {
+    const parts = await Promise.all([
+      fetchAircraftStates({ ...bbox, max_lon: 180 }, limit, signal),
+      fetchAircraftStates({ ...bbox, min_lon: -180 }, limit, signal),
+    ]);
+    return [...new Map(parts.flat().map(row => [row.entity_id || row.id, row])).values()];
+  }
   const params = new URLSearchParams();
   if (bbox) {
     params.set("min_lon", bbox.min_lon.toFixed(4));
@@ -1082,6 +1089,13 @@ export async function fetchMaritimeVessels(
   limit: number = 200,
   signal?: AbortSignal
 ): Promise<VesselState[]> {
+  if (bbox && bbox.min_lon > bbox.max_lon) {
+    const parts = await Promise.all([
+      fetchMaritimeVessels({ ...bbox, max_lon: 180 }, limit, signal),
+      fetchMaritimeVessels({ ...bbox, min_lon: -180 }, limit, signal),
+    ]);
+    return [...new Map(parts.flat().map(row => [row.entity_id || row.id, row])).values()];
+  }
   const params = new URLSearchParams();
   if (bbox) {
     params.set("min_lon", bbox.min_lon.toFixed(4));
@@ -1235,7 +1249,7 @@ export async function fetchCameraLiveStream(query: string, cameraId: string = ''
   };
 }
 
-export async function fetchThermalEvents(bbox?: BoundingBox, limit: number = 200): Promise<ThermalAnomalyEvent[]> {
+export async function fetchThermalEvents(bbox?: BoundingBox, limit: number = 200, signal?: AbortSignal): Promise<ThermalAnomalyEvent[]> {
   const params = new URLSearchParams();
   if (bbox) {
     params.set("min_lon", bbox.min_lon.toFixed(4));
@@ -1244,7 +1258,7 @@ export async function fetchThermalEvents(bbox?: BoundingBox, limit: number = 200
     params.set("max_lat", bbox.max_lat.toFixed(4));
   }
   params.set("limit", String(limit));
-  const response = await fetch(`${apiBase}/events/thermal?${params.toString()}`);
+  const response = await fetch(`${apiBase}/events/thermal?${params.toString()}`, { signal });
   if (!response.ok) throw new Error(`API returned ${response.status} fetching thermal events`);
   return response.json();
 }

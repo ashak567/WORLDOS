@@ -50,6 +50,8 @@ import {
   SunTimeOfDayMode,
 } from './cesium/atmosphereEngine';
 import { GlobeEngine3D } from './components/GlobeEngine3D';
+import { useAdaptivePolling, mergeSnapshots } from './useAdaptivePolling';
+import { readQualityPreference } from './cesium/performanceQuality';
 import { HudBar } from './components/HudBar';
 import { LayerDock } from './components/LayerDock';
 import { CommandPalette } from './components/CommandPalette';
@@ -125,6 +127,8 @@ function withSnapshotFeedHealth(
     : layer);
 }
 
+const EMPTY_TRANSIT_VEHICLES: TransitResponse['vehicles'] = [];
+
 export default function App() {
   const [basemapMode, setBasemapMode] = useState<BasemapMode>('satellite-hybrid');
   const [layers, setLayers] = useState<LayerDefinition[]>(INITIAL_LAYERS);
@@ -151,7 +155,8 @@ export default function App() {
   const transitLiveOn = layers.some((layer) => (layer.id === 'live-trains' || layer.id === 'live-buses') && layer.enabled);
   const transitInfrastructureOn = layers.some((layer) => (layer.id === 'railway-infrastructure' || layer.id === 'bus-stops') && layer.enabled);
   const [selectedTrack, setSelectedTrack] = useState<AircraftTrackPoint[] | null>(null);
-  const [qualityProfile, setQualityProfile] = useState<GraphicsQualityProfile>('high');
+  const [qualityProfile, setQualityProfile] = useState<GraphicsQualityProfile>(readQualityPreference);
+  useEffect(() => { try { localStorage.setItem('worldos.graphicsQuality', qualityProfile); } catch {} }, [qualityProfile]);
   const [sunTimeMode, setSunTimeMode] = useState<SunTimeOfDayMode>('live');
   const [osmBuildingsEnabled, setOsmBuildingsEnabled] = useState<boolean>(true);
   const [bathymetryEnabled, setBathymetryEnabled] = useState<boolean>(false);
@@ -419,11 +424,7 @@ export default function App() {
       fetchEvents(100),
       fetchLiveEvents(),
       fetchAlerts(undefined, undefined, 30),
-      fetchAircraftStates(undefined, 20_000),
-      fetchMaritimeVessels(undefined, 1000),
-      fetchSatellites(20_000),
       fetchCameras(undefined, 100),
-      fetchThermalEvents(undefined, 1000),
       fetchInfrastructure(undefined, 100),
     ]).then(
       ([
@@ -432,11 +433,7 @@ export default function App() {
         evRes,
         liveRes,
         alRes,
-        acRes,
-        vesRes,
-        satRes,
         camRes,
-        firRes,
         infRes,
       ]) => {
         if (!isMounted) return;
@@ -458,24 +455,7 @@ export default function App() {
           ));
         }
         if (alRes.status === 'fulfilled' && alRes.value) setAlerts(alRes.value);
-        if (acRes.status === 'fulfilled' && acRes.value) setAircraft(acRes.value);
-        if (vesRes.status === 'fulfilled' && vesRes.value) setVessels(vesRes.value);
-        setLayers((prev) => withSnapshotFeedHealth(
-          prev,
-          'aircraft-states',
-          acRes.status === 'fulfilled' ? acRes.value.map((a) => a.observed_at) : [],
-          5 * 60_000,
-          'No stored OpenSky observations; configure credentials and ingest a snapshot.'
-        ));
-        setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vesRes.status === 'fulfilled' ? vesRes.value.map((v) => v.observed_at) : [], 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
-        if (satRes.status === 'fulfilled' && satRes.value) setSatellites(satRes.value);
-        setLayers((prev) => withSatelliteFeedHealth(
-          prev,
-          satRes.status === 'fulfilled' ? satRes.value : null,
-          satRes.status === 'rejected' ? 'Satellite feed unavailable' : undefined,
-        ));
         if (camRes.status === 'fulfilled' && camRes.value) setCameras(camRes.value);
-        if (firRes.status === 'fulfilled' && firRes.value) setThermalEvents(firRes.value);
         if (infRes.status === 'fulfilled' && infRes.value) setInfrastructure(infRes.value);
         setIsLoading(false);
       }
@@ -553,35 +533,45 @@ export default function App() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [transitLiveOn]);
 
+  const aircraftOn = layers.some(l => l.id === 'aircraft-states' && l.enabled);
+  const vesselsOn = layers.some(l => l.id === 'maritime-vessels' && l.enabled);
+  const satellitesOn = layers.some(l => l.id === 'space-satellites' && l.enabled);
+  const thermalOn = layers.some(l => l.id === 'thermal-fires' && l.enabled);
+  const [feedBbox, setFeedBbox] = useState<BoundingBox | undefined>();
   useEffect(() => {
-    let mounted = true;
-    const refreshSnapshots = () => {
-      fetchAircraftStates(undefined, 20_000)
-        .then((rows) => {
-          if (!mounted) return;
-          setAircraft(rows);
-          setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
-        })
-        .catch(() => {});
+    const timer = setTimeout(() => setFeedBbox(viewportZoom >= 4 && viewportBbox ? viewportBbox : undefined), 650);
+    return () => clearTimeout(timer);
+  }, [viewportBbox, viewportZoom]);
+  const feedScope = feedBbox ? Object.values(feedBbox).map(v => v.toFixed(2)).join(':') : 'global';
 
-      fetchMaritimeVessels(undefined, 1000)
-        .then((rows) => {
-          if (!mounted) return;
-          setVessels(rows);
-          setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
-        })
-        .catch(() => {});
-
-      fetchThermalEvents(undefined, 1000)
-        .then((rows) => {
-          if (mounted) setThermalEvents(rows);
-        })
-        .catch(() => {});
-    };
-    refreshSnapshots();
-    const interval = setInterval(refreshSnapshots, 15_000);
-    return () => { mounted = false; clearInterval(interval); };
-  }, []);
+  useAdaptivePolling(aircraftOn, feedScope, feedBbox ? 15_000 : 30_000, async signal => {
+    const rows = await fetchAircraftStates(feedBbox, 20_000, signal);
+    if (signal.aborted) return;
+    setAircraft(prev => feedBbox ? mergeSnapshots(prev, rows) : rows);
+    setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
+  });
+  useAdaptivePolling(vesselsOn, feedScope, feedBbox ? 30_000 : 45_000, async signal => {
+    const rows = await fetchMaritimeVessels(feedBbox, 1000, signal);
+    if (signal.aborted) return;
+    setVessels(prev => feedBbox ? mergeSnapshots(prev, rows) : rows);
+    setLayers(prev => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map(v => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
+  });
+  // The satellite API has no spatial filter. Keep its complete catalogue for orbit/search
+  // instead of pretending a surface rectangle covers satellites visible above the horizon.
+  useAdaptivePolling(satellitesOn, 'catalogue', selectedItem?.type === 'satellite' || satelliteFilter ? 15_000 : 45_000, async signal => {
+    try {
+      const rows = await fetchSatellites(20_000, signal);
+      if (signal.aborted) return;
+      setSatellites(rows); setLayers(prev => withSatelliteFeedHealth(prev, rows));
+    } catch (error) {
+      if (!signal.aborted) setLayers(prev => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable'));
+      throw error;
+    }
+  });
+  useAdaptivePolling(thermalOn, feedScope, 120_000, async signal => {
+    const rows = await fetchThermalEvents(feedBbox, 1000, signal);
+    if (!signal.aborted) setThermalEvents(rows);
+  });
 
   useEffect(() => {
     let mounted = true;
@@ -606,25 +596,6 @@ export default function App() {
       )));
     }, 60_000);
     return () => clearInterval(interval);
-  }, []);
-
-  // Refresh propagated positions from current orbital elements; the backend caches provider data.
-  useEffect(() => {
-    let mounted = true;
-    const refreshSatellites = () => {
-      fetchSatellites(20_000)
-        .then((states) => {
-          if (!mounted) return;
-          setSatellites(states);
-          setLayers((prev) => withSatelliteFeedHealth(prev, states));
-        })
-        .catch(() => {
-          if (mounted) setLayers((prev) => withSatelliteFeedHealth(prev, null, 'Satellite feed unavailable'));
-        });
-    };
-    refreshSatellites();
-    const interval = setInterval(refreshSatellites, 15_000);
-    return () => { mounted = false; clearInterval(interval); };
   }, []);
 
   // Handle entity selection and automatic historical track lookup
@@ -776,21 +747,8 @@ export default function App() {
       try {
         setIsLoading(true);
         const signal = abortControllerRef.current.signal;
-        const [context, acStates, vesStates] = await Promise.all([
-          fetchWorldContext({
-            bbox,
-            limit: 200,
-            signal,
-          }),
-          fetchAircraftStates(bbox, 20_000, signal).catch((err) => {
-            if (err?.name === 'AbortError') return null;
-            return null;
-          }),
-          fetchMaritimeVessels(bbox, 1000, signal).catch((err) => {
-            if (err?.name === 'AbortError') return null;
-            return null;
-          }),
-        ]);
+        const context = await fetchWorldContext({ bbox, limit: 200, signal });
+
 
         if (context) {
           if (context.geometries && context.geometries.length > 0) {
@@ -815,33 +773,6 @@ export default function App() {
           if (context.observations && context.observations.length > 0) {
             setObservations(context.observations);
           }
-        }
-        if (acStates && acStates.length > 0) {
-          setAircraft((prev) => {
-            if (!bbox || prev.length === 0) return acStates;
-            const map = new Map(prev.map((a) => [a.entity_id || a.attributes?.icao24 || a.id, a]));
-            for (const a of acStates) {
-              const key = a.entity_id || a.attributes?.icao24 || a.id;
-              map.set(key, a);
-            }
-            return Array.from(map.values());
-          });
-          setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', acStates.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
-        } else if (!bbox && acStates) {
-          setAircraft(acStates);
-        }
-        if (vesStates && vesStates.length > 0) {
-          setVessels((prev) => {
-            if (!bbox || prev.length === 0) return vesStates;
-            const map = new Map(prev.map((v) => [v.entity_id, v]));
-            for (const v of vesStates) {
-              map.set(v.entity_id, v);
-            }
-            return Array.from(map.values());
-          });
-          setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vesStates.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
-        } else if (!bbox && vesStates) {
-          setVessels(vesStates);
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
@@ -873,6 +804,10 @@ export default function App() {
     setTargetLocation({ center: [camera.longitude, camera.latitude], zoom: 15.5 });
     setSelectedItem({ type: 'camera', data: camera });
     setSelectedTrack(null);
+  }, []);
+
+  const handleGlobeSelectPlace = useCallback((place: PlaceItem) => {
+    setSelectedPlace(place); setSelectedItem({ type: 'place', data: place });
   }, []);
 
   return (
@@ -939,17 +874,14 @@ export default function App() {
           thermalEvents={thermalEvents}
           infrastructure={infrastructure}
           transitFeatures={transitFeatures}
-          transitVehicles={liveTransit?.vehicles ?? []}
+          transitVehicles={liveTransit?.vehicles ?? EMPTY_TRANSIT_VEHICLES}
           selectedTrack={selectedTrack}
           activeRoute={activeRoute}
           activeRoadRoute={activeRoadRoute}
           activeFlightPlan={activeFlightPlan}
           discoveredPlaces={discoveredPlaces}
           selectedPlace={selectedPlace}
-          onSelectPlace={(place) => {
-            setSelectedPlace(place);
-            setSelectedItem({ type: 'place', data: place });
-          }}
+          onSelectPlace={handleGlobeSelectPlace}
           targetLocation={targetLocation}
           selectedItem={selectedItem}
           userNavState={navState}

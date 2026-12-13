@@ -9,6 +9,7 @@ import {
   Cartesian3,
   Ellipsoid,
   PostProcessStage,
+  PostProcessStageComposite,
   PostProcessStageSampleMode,
   Viewer,
 } from 'cesium';
@@ -158,9 +159,8 @@ float henyeyGreenstein(float cosTheta, float g) {
 }
 
 void main() {
-  vec4 sceneCol = texture(colorTexture, v_textureCoordinates);
   if (u_altitudeFade <= 0.005 || u_stepCount <= 0) {
-    out_FragColor = sceneCol;
+    out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
 
@@ -189,12 +189,12 @@ void main() {
   float t0;
   float t1;
   if (!nearestShellSegment(u_cameraPosition, rayDir, t0, t1)) {
-    out_FragColor = sceneCol;
+    out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
   t1 = min(t1, sceneDist);
   if (t1 <= t0) {
-    out_FragColor = sceneCol;
+    out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
 
@@ -226,6 +226,7 @@ void main() {
       float lLen = min(u_thickness * 1.4, 8000.0) / lSteps;
       for (int li = 0; li < 6; li++) {
         if (li >= u_lightSteps) break;
+        if (optDepth > 4.0) break;
         vec3 lp = pos + sunDir * ((float(li) + 0.5) * lLen);
         optDepth += sampleCloudDensity(lp) * lLen * 0.00038;
       }
@@ -248,7 +249,35 @@ void main() {
   }
 
   float effectiveTrans = mix(1.0, transmittance, u_altitudeFade);
-  out_FragColor = vec4(radiance * u_altitudeFade + sceneCol.rgb * effectiveTrans, sceneCol.a);
+  // Cloud radiance and transmittance only. Composite over full-resolution Earth later.
+  out_FragColor = vec4(radiance * u_altitudeFade, effectiveTrans);
+}
+`;
+
+const CLOUD_COMPOSITE_FRAGMENT = /* glsl */ `
+uniform sampler2D colorTexture;
+uniform sampler2D depthTexture;
+uniform sampler2D cloudTexture;
+in vec2 v_textureCoordinates;
+void main() {
+  vec4 scene = texture(colorTexture, v_textureCoordinates);
+  // Four depth-weighted taps keep terrain silhouettes crisp when upscaling clouds.
+  vec2 size = vec2(textureSize(cloudTexture, 0));
+  vec2 grid = v_textureCoordinates * size - 0.5;
+  vec2 base = floor(grid), f = fract(grid);
+  float centerDepth = texture(depthTexture, v_textureCoordinates).r;
+  vec4 cloud = vec4(0.0); float total = 0.0;
+  for (int y = 0; y < 2; y++) {
+    for (int x = 0; x < 2; x++) {
+      vec2 uv = (base + vec2(float(x), float(y)) + 0.5) / size;
+      float d = texture(depthTexture, uv).r;
+      float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
+      w *= exp(-abs(d-centerDepth) * 8000.0);
+      cloud += texture(cloudTexture, uv) * w; total += w;
+    }
+  }
+  cloud = total > 0.00001 ? cloud / total : texelFetch(cloudTexture, clamp(ivec2(v_textureCoordinates * size), ivec2(0), ivec2(size)-1), 0);
+  out_FragColor = vec4(cloud.rgb + scene.rgb * cloud.a, scene.a);
 }
 `;
 
@@ -262,7 +291,8 @@ export interface VolumetricCloudUpdateParams {
 }
 
 export interface VolumetricCloudController {
-  composite: PostProcessStage;
+  composite: PostProcessStageComposite;
+  textureScale: number;
   update: (params: VolumetricCloudUpdateParams) => void;
   setEumetsatMaskFromCanvas: (canvas: HTMLCanvasElement) => void;
   destroy: () => void;
@@ -282,7 +312,7 @@ function buildFallbackMaskDataUrl(): string {
 
 export function createVolumetricCloudStage(
   viewer: Viewer,
-  _textureScale = 1.0,
+  textureScale = 0.4,
 ): VolumetricCloudController | null {
   try {
     const context = (viewer.scene as any).context;
@@ -318,9 +348,9 @@ export function createVolumetricCloudStage(
     const startMs = performance.now();
 
     const stage = new PostProcessStage({
-      name: 'worldos_volumetric_clouds',
+      name: 'worldos_cloud_volume',
       fragmentShader: CLOUD_VOLUME_FRAGMENT,
-      textureScale: 1.0,
+      textureScale: Math.max(0.2, Math.min(1.0, Number.isFinite(textureScale) ? textureScale : 0.4)),
       sampleMode: PostProcessStageSampleMode.LINEAR,
       uniforms: {
         u_eumetsatMask: buildFallbackMaskDataUrl(),
@@ -344,15 +374,25 @@ export function createVolumetricCloudStage(
         u_cameraUp: () => viewer.camera.upWC,
       },
     });
-    stage.enabled = false;
-    viewer.scene.postProcessStages.add(stage);
+    const compose = new PostProcessStage({
+      name: 'worldos_cloud_composite',
+      fragmentShader: CLOUD_COMPOSITE_FRAGMENT,
+      uniforms: { cloudTexture: stage.name },
+      sampleMode: PostProcessStageSampleMode.LINEAR,
+    });
+    const composite = new PostProcessStageComposite({
+      name: 'worldos_volumetric_clouds', stages: [stage, compose], inputPreviousStageTexture: false,
+    });
+    composite.enabled = false;
+    viewer.scene.postProcessStages.add(composite);
 
     return {
-      composite: stage,
+      composite,
+      textureScale: stage.textureScale,
       update: (params: VolumetricCloudUpdateParams) => {
         if (!params.enabled || params.viewSteps <= 0) {
           activeFade = 0;
-          stage.enabled = false;
+          composite.enabled = false;
           return;
         }
         // Cross-fade smoothly into regional/lower atmosphere (< 480 km altitude)
@@ -363,11 +403,11 @@ export function createVolumetricCloudStage(
             ? 1
             : 1 - (params.cameraAltMeters - 120_000) / 360_000;
         activeFade = fade;
-        stepCount = params.viewSteps;
-        lightSteps = params.lightSteps;
+        stepCount = Math.max(0, Math.min(48, Math.round(params.viewSteps)));
+        lightSteps = Math.max(0, Math.min(6, Math.round(params.lightSteps)));
         if (typeof params.coverage === 'number') coverage = params.coverage;
         if (typeof params.windOffset === 'number') windOffset = params.windOffset;
-        stage.enabled = fade > 0.005;
+        composite.enabled = fade > 0.005;
       },
       setEumetsatMaskFromCanvas: (canvas: HTMLCanvasElement) => {
         try {
@@ -381,7 +421,7 @@ export function createVolumetricCloudStage(
       destroy: () => {
         if (!viewer.isDestroyed()) {
           try {
-            viewer.scene.postProcessStages.remove(stage);
+            viewer.scene.postProcessStages.remove(composite);
           } catch {}
         }
       },

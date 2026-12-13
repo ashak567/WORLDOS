@@ -56,6 +56,8 @@ export interface AtmosphereTelemetry {
   timeMode: SunTimeOfDayMode;
   fps: number;
   volumetricActive: boolean;
+  renderScale?: number;
+  adaptiveLevel?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -99,15 +101,15 @@ export function getQualitySettings(
       return {
         profile: 'high',
         label: 'HIGH',
-        resolutionScale: isMobile ? 1.0 : 1.25,
-        msaaSamples: isMobile ? 1 : 2,
+        resolutionScale: 1.0,
+        msaaSamples: 1,
         maximumScreenSpaceError: isMobile ? 1.8 : 1.45,
         enableHdr: true,
         perFragmentAtmosphere: true,
         enableShadows: true,
         enableVolumetricClouds: true,
-        cloudViewSteps: 28,
-        cloudLightSteps: 4,
+        cloudViewSteps: 24,
+        cloudLightSteps: 3,
         cloudTextureScale: 0.4,
         enableOsmBuildings: true,
         enableAtmosphere: true,
@@ -116,7 +118,7 @@ export function getQualitySettings(
       return {
         profile: 'medium',
         label: 'MEDIUM',
-        resolutionScale: 1.0,
+        resolutionScale: 0.9,
         msaaSamples: 1,
         maximumScreenSpaceError: 2.0,
         enableHdr: true,
@@ -133,7 +135,7 @@ export function getQualitySettings(
       return {
         profile: 'low',
         label: 'LOW',
-        resolutionScale: isMobile ? 0.85 : 0.95,
+        resolutionScale: isMobile ? 0.75 : 0.8,
         msaaSamples: 1,
         maximumScreenSpaceError: 2.5,
         enableHdr: false,

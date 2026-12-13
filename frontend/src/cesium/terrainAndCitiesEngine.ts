@@ -76,6 +76,10 @@ export async function syncOsmBuildings(
     }
     tileset.shadows = ShadowMode.ENABLED;
     tileset.maximumScreenSpaceError = 12;
+    tileset.cacheBytes = 96 * 1024 * 1024;
+    tileset.maximumCacheOverflowBytes = 32 * 1024 * 1024;
+    tileset.preloadWhenHidden = false;
+    tileset.cullRequestsWhileMoving = true;
     viewer.scene.primitives.add(tileset);
     state.osmBuildingsTileset = tileset;
     tileset.show = String(basemapMode) !== 'google-3d';

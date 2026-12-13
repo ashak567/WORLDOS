@@ -434,6 +434,7 @@ export const HudBar: React.FC<HudBarProps> = ({
                   <span>ALT {atmosphereTelemetry.cameraAltKm.toLocaleString()} km</span>
                   <span>SUN {atmosphereTelemetry.solarElevationDeg.toFixed(0)}°</span>
                   <span>{atmosphereTelemetry.fps} FPS</span>
+                  {atmosphereTelemetry.renderScale !== undefined && <span title="Resolution adapts to frame time; your selected quality is retained">SCALE {Math.round(atmosphereTelemetry.renderScale * 100)}%{atmosphereTelemetry.adaptiveLevel ? ' · ADAPTIVE' : ''}</span>}
                 </div>
               )}
 
