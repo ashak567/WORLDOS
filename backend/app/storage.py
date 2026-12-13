@@ -354,6 +354,7 @@ class WorldRepository:
         max_lon: float | None = None,
         max_lat: float | None = None,
         limit: int = 200,
+        max_age_hours: int | None = 3,
     ) -> list[dict[str, Any]]:
         limit = _extract_int(limit, 200)
         has_bbox = (
@@ -364,17 +365,16 @@ class WorldRepository:
         )
 
         values: list[Any] = []
+        time_clause = ""
+        if max_age_hours is not None:
+            time_clause = "AND t.starts_at >= NOW() - (%s * INTERVAL '1 hour')"
+            values.append(int(max_age_hours))
+
         if has_bbox:
             values.extend([min_lon, min_lat, max_lon, max_lat])
             values.append(limit)
-            sql = """
-                WITH in_bbox_geoms AS (
-                    SELECT entity_id, evidence_id, valid_during, geometry
-                    FROM geometries
-                    WHERE geometry_kind = 'position'
-                      AND ST_Intersects(geometry, ST_MakeEnvelope(%s, %s, %s, %s, 4326))
-                ),
-                latest_obs AS (
+            sql = f"""
+                WITH recent_obs AS (
                     SELECT DISTINCT ON (o.subject_entity_id)
                         o.id AS obs_id,
                         o.subject_entity_id AS entity_id,
@@ -387,11 +387,13 @@ class WorldRepository:
                         o.evidence_id,
                         t.starts_at AS observed_at,
                         g.geometry
-                    FROM in_bbox_geoms g
-                    JOIN observations o ON o.subject_entity_id = g.entity_id AND o.evidence_id = g.evidence_id
+                    FROM observations o
                     JOIN time_intervals t ON t.id = o.time_interval_id
+                    JOIN geometries g ON g.entity_id = o.subject_entity_id AND g.evidence_id = o.evidence_id
+                        AND g.geometry_kind = 'position' AND g.valid_during @> t.starts_at
                     WHERE o.measure = 'aircraft.state'
-                      AND g.valid_during @> t.starts_at
+                      {time_clause}
+                      AND ST_Intersects(g.geometry, ST_MakeEnvelope(%s, %s, %s, %s, 4326))
                     ORDER BY o.subject_entity_id, t.starts_at DESC
                     LIMIT %s
                 )
@@ -414,14 +416,14 @@ class WorldRepository:
                     s.name AS source_name,
                     lo.confidence,
                     lo.attributes
-                FROM latest_obs lo
+                FROM recent_obs lo
                 JOIN entities e ON e.id = lo.entity_id
                 JOIN evidence ev ON ev.id = lo.evidence_id
                 JOIN sources s ON s.id = ev.source_id
             """
         else:
             values.append(limit)
-            sql = """
+            sql = f"""
                 WITH latest_obs AS (
                     SELECT DISTINCT ON (o.subject_entity_id)
                         o.id AS obs_id,
@@ -437,6 +439,7 @@ class WorldRepository:
                     FROM observations o
                     JOIN time_intervals t ON t.id = o.time_interval_id
                     WHERE o.measure = 'aircraft.state'
+                      {time_clause}
                     ORDER BY o.subject_entity_id, t.starts_at DESC
                     LIMIT %s
                 )
@@ -469,7 +472,7 @@ class WorldRepository:
 
         with self._connection() as conn, conn.cursor() as cur:
             cur.execute("SET LOCAL work_mem = '32MB'")
-            cur.execute("SET LOCAL statement_timeout = '15s'")
+            cur.execute("SET LOCAL statement_timeout = '4s'")
             cur.execute(sql, values)
             return [_clean_record(r) for r in cur.fetchall()]
 
@@ -518,6 +521,7 @@ class WorldRepository:
         max_lon: float | None = None,
         max_lat: float | None = None,
         limit: int = 200,
+        max_age_hours: int | None = 24,
     ) -> list[dict[str, Any]]:
         limit = _extract_int(limit, 200)
         clauses = [
@@ -527,6 +531,9 @@ class WorldRepository:
             "LEFT(ev.locator, 12) <> 'simulated://'",
         ]
         values: list[Any] = []
+        if max_age_hours is not None:
+            clauses.append("t.starts_at >= NOW() - (%s * INTERVAL '1 hour')")
+            values.append(int(max_age_hours))
         if min_lon is not None and min_lat is not None and max_lon is not None and max_lat is not None:
             clauses.append("ST_Intersects(g.geometry, ST_MakeEnvelope(%s, %s, %s, %s, 4326))")
             values.extend([min_lon, min_lat, max_lon, max_lat])
@@ -564,6 +571,7 @@ class WorldRepository:
         """
         values.append(limit)
         with self._connection() as conn, conn.cursor() as cur:
+            cur.execute("SET LOCAL statement_timeout = '4s'")
             cur.execute(sql, values)
             return [_clean_record(r) for r in cur.fetchall()]
 

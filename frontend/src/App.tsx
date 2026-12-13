@@ -538,23 +538,47 @@ export default function App() {
   const satellitesOn = layers.some(l => l.id === 'space-satellites' && l.enabled);
   const thermalOn = layers.some(l => l.id === 'thermal-fires' && l.enabled);
   const [feedBbox, setFeedBbox] = useState<BoundingBox | undefined>();
+  const [regionalBbox, setRegionalBbox] = useState<BoundingBox | undefined>();
   useEffect(() => {
-    const timer = setTimeout(() => setFeedBbox(viewportZoom >= 4 && viewportBbox ? viewportBbox : undefined), 650);
+    const timer = setTimeout(() => {
+      if (viewportZoom >= 4 && viewportBbox) {
+        setFeedBbox(viewportBbox);
+        // Quantize traffic queries into padded 30x30 deg regional tiles so city-level pans never abort aircraft/vessel polls.
+        const midLon = (viewportBbox.min_lon + viewportBbox.max_lon) * 0.5;
+        const midLat = (viewportBbox.min_lat + viewportBbox.max_lat) * 0.5;
+        const cellLon = Math.floor(midLon / 10) * 10;
+        const cellLat = Math.floor(midLat / 10) * 10;
+        setRegionalBbox({
+          min_lon: Math.max(-180, cellLon - 10),
+          max_lon: Math.min(180, cellLon + 20),
+          min_lat: Math.max(-85, cellLat - 10),
+          max_lat: Math.min(85, cellLat + 20),
+        });
+      } else {
+        setFeedBbox(undefined);
+        setRegionalBbox(undefined);
+      }
+    }, 650);
     return () => clearTimeout(timer);
   }, [viewportBbox, viewportZoom]);
   const feedScope = feedBbox ? Object.values(feedBbox).map(v => v.toFixed(2)).join(':') : 'global';
+  const regionalScope = regionalBbox ? `${regionalBbox.min_lon}:${regionalBbox.min_lat}` : 'global';
 
-  useAdaptivePolling(aircraftOn, feedScope, feedBbox ? 15_000 : 30_000, async signal => {
-    const rows = await fetchAircraftStates(feedBbox, 20_000, signal);
+  useAdaptivePolling(aircraftOn, regionalScope, regionalBbox ? 20_000 : 30_000, async signal => {
+    const rows = await fetchAircraftStates(regionalBbox, 5_000, signal);
     if (signal.aborted) return;
-    setAircraft(prev => feedBbox ? mergeSnapshots(prev, rows) : rows);
-    setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
+    setAircraft(prev => (regionalBbox ? mergeSnapshots(prev, rows) : rows));
+    if (rows.length > 0 || !regionalBbox) {
+      setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.'));
+    }
   });
-  useAdaptivePolling(vesselsOn, feedScope, feedBbox ? 30_000 : 45_000, async signal => {
-    const rows = await fetchMaritimeVessels(feedBbox, 1000, signal);
+  useAdaptivePolling(vesselsOn, regionalScope, regionalBbox ? 30_000 : 45_000, async signal => {
+    const rows = await fetchMaritimeVessels(regionalBbox, 1000, signal);
     if (signal.aborted) return;
-    setVessels(prev => feedBbox ? mergeSnapshots(prev, rows) : rows);
-    setLayers(prev => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map(v => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
+    setVessels(prev => (regionalBbox ? mergeSnapshots(prev, rows) : rows));
+    if (rows.length > 0 || !regionalBbox) {
+      setLayers(prev => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map(v => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.'));
+    }
   });
   // The satellite API has no spatial filter. Keep its complete catalogue for orbit/search
   // instead of pretending a surface rectangle covers satellites visible above the horizon.

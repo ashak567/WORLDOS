@@ -44,6 +44,7 @@ class OpenSkyTokenManager:
         self._settings = settings or get_opensky_settings()
         self._access_token: str | None = None
         self._expires_at: float = 0.0
+        self._cooldown_until: float = 0.0
 
     @property
     def is_configured(self) -> bool:
@@ -58,6 +59,9 @@ class OpenSkyTokenManager:
         now = time.time()
         if self._access_token and now < (self._expires_at - 60):
             return self._access_token
+
+        if time.monotonic() < self._cooldown_until:
+            raise OpenSkyConnectionError("OpenSky token endpoint in temporary cooldown after timeout")
 
         return self._exchange_token(timeout=timeout)
 
@@ -83,11 +87,16 @@ class OpenSkyTokenManager:
             method="POST",
         )
 
+        deadline = time.monotonic() + max(0.5, float(timeout))
         last_err: Exception | None = None
         data = None
         for attempt in range(2):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.15:
+                break
+            attempt_timeout = max(0.5, min(float(timeout), remaining))
             try:
-                with urlopen(req, timeout=timeout) as resp:
+                with urlopen(req, timeout=attempt_timeout) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     break
             except HTTPError as e:
@@ -96,22 +105,26 @@ class OpenSkyTokenManager:
                 if status in (400, 401):
                     raise OpenSkyAuthError(f"OpenSky authentication failed: HTTP {status} (invalid client credentials)") from None
                 elif status == 429:
+                    self._cooldown_until = time.monotonic() + 180.0
                     raise OpenSkyRateLimitError("OpenSky token endpoint rate limit exceeded") from None
                 elif status >= 500:
                     last_err = OpenSkyConnectionError(f"OpenSky token endpoint returned HTTP {status}")
+                    self._cooldown_until = time.monotonic() + 120.0
                 else:
                     raise OpenSkyAuthError(f"OpenSky token exchange failed: HTTP {status}") from None
             except (URLError, TimeoutError, OSError) as e:
                 reason = getattr(e, "reason", e)
-                last_err = e
-                if attempt == 0:
+                last_err = OpenSkyConnectionError(f"OpenSky token endpoint unreachable: {reason}")
+                if attempt == 0 and (deadline - time.monotonic()) > 1.5:
                     logger.warning("OpenSky token endpoint retry 1/2 after: %s", reason)
-                    time.sleep(1.0)
+                    time.sleep(min(0.5, max(0.0, deadline - time.monotonic() - 0.6)))
                     continue
+                self._cooldown_until = time.monotonic() + 180.0
                 logger.error("OpenSky token endpoint unreachable: %s", reason)
-                raise OpenSkyConnectionError(f"OpenSky token endpoint unreachable: {reason}") from None
+                raise last_err from None
 
         if data is None:
+            self._cooldown_until = time.monotonic() + 180.0
             if last_err:
                 raise last_err
             raise OpenSkyConnectionError("OpenSky token exchange timed out")
@@ -124,6 +137,7 @@ class OpenSkyTokenManager:
 
         self._access_token = str(token)
         self._expires_at = time.time() + float(expires_in)
+        self._cooldown_until = 0.0
         logger.info("Successfully obtained OpenSky access token (expires in %ds)", expires_in)
         return self._access_token
 
@@ -585,6 +599,9 @@ def parse_state_vector(raw: list[Any], locator: str, payload_hash: str) -> Aircr
     )
 
 
+_anon_cooldown_until: float = 0.0
+
+
 def fetch_aircraft_states(
     *,
     lamin: float | None = None,
@@ -593,12 +610,14 @@ def fetch_aircraft_states(
     lomax: float | None = None,
     token_manager: OpenSkyTokenManager | None = None,
     request_timeout: float = 60.0,
+    allow_anonymous_fallback: bool = False,
 ) -> list[AircraftStateRecord]:
-    """Query OpenSky Network /states/all with OAuth2 authentication and smart memory-cached bounding box scoping."""
+    """Query OpenSky Network /states/all with OAuth2 authentication, optional anonymous fallback, and smart cache scoping."""
+    global _anon_cooldown_until
     has_bbox = lamin is not None and lomin is not None and lamax is not None and lomax is not None
 
-    # 1. Check in-memory global cache first (valid for 30s)
-    cached = get_cached_aircraft_states(max_age_seconds=30.0)
+    # 1. Check in-memory global cache first (valid for 60s)
+    cached = get_cached_aircraft_states(max_age_seconds=60.0)
     if cached is not None:
         if has_bbox:
             return [
@@ -607,9 +626,23 @@ def fetch_aircraft_states(
             ]
         return cached
 
-    # 2. Fetch fresh global states from OpenSky /states/all
+    # 2. Obtain OAuth2 token when available; fall back to anonymous REST only when token host fails & opted in
     mgr = token_manager or get_token_manager()
-    token = mgr.get_token(timeout=min(request_timeout, 25.0))
+    token: str | None = None
+    try:
+        token = mgr.get_token(timeout=min(request_timeout, 5.0))
+    except OpenSkyConnectionError:
+        if not allow_anonymous_fallback:
+            raise
+        if time.monotonic() < _anon_cooldown_until:
+            stale = get_cached_aircraft_states(max_age_seconds=300.0)
+            if stale is not None:
+                return (
+                    [r for r in stale if lamin <= r.latitude <= lamax and lomin <= r.longitude <= lomax]
+                    if has_bbox
+                    else stale
+                )
+            raise OpenSkyConnectionError("OpenSky anonymous fallback in cooldown") from None
 
     # Build request locator with bounding box query params when provided
     if has_bbox:
@@ -619,15 +652,14 @@ def fetch_aircraft_states(
     else:
         locator = OPENSKY_STATES_URL
 
-    req = Request(
-        locator,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json",
-            "User-Agent": "WORLDOS-Global-Intelligence-OS/0.1.0",
-        },
-        method="GET",
-    )
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "WORLDOS-Global-Intelligence-OS/0.1.0",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = Request(locator, headers=headers, method="GET")
 
     try:
         with urlopen(req, timeout=request_timeout) as resp:
@@ -638,12 +670,16 @@ def fetch_aircraft_states(
         logger.error("OpenSky /states/all failed with HTTP %d", status)
         if status == 429:
             retry_after = e.headers.get("Retry-After", "unknown")
+            if token is None:
+                _anon_cooldown_until = time.monotonic() + 300.0
             raise OpenSkyRateLimitError(f"OpenSky rate limit exceeded (HTTP 429). Retry-After: {retry_after}") from None
         elif status == 401:
             raise OpenSkyAuthError("OpenSky rejected bearer token (HTTP 401 Unauthorized)") from None
         raise OpenSkyError(f"OpenSky API error: HTTP {status}") from None
     except (URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", e)
+        if token is None:
+            _anon_cooldown_until = time.monotonic() + 120.0
         logger.error("OpenSky API connection error: %s", reason)
         raise OpenSkyConnectionError(f"OpenSky API connection error: {reason}") from None
 
@@ -657,7 +693,7 @@ def fetch_aircraft_states(
             records.append(record)
 
     logger.info("Parsed %d valid aircraft state vectors from OpenSky (total states: %d)", len(records), len(raw_states))
-    if records:
+    if records and not has_bbox:
         set_cached_aircraft_states(records)
 
     if has_bbox:

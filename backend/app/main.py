@@ -209,8 +209,9 @@ async def _scheduled_ingestion(
     ingest: Any,
     configured: Any,
     interval_seconds: int,
+    initial_delay_seconds: int = 30,
 ) -> None:
-    await asyncio.sleep(30)
+    await asyncio.sleep(initial_delay_seconds)
     while True:
         if configured():
             try:
@@ -230,7 +231,7 @@ async def _scheduled_ingestion(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     tasks = [
-        asyncio.create_task(_scheduled_ingestion("OpenSky", lambda: ingest_opensky_states(global_snapshot=True), lambda: get_opensky_settings().is_configured, 30 * 60)),
+        asyncio.create_task(_scheduled_ingestion("OpenSky", lambda: ingest_opensky_states(global_snapshot=True), lambda: get_opensky_settings().is_configured, 10 * 60, initial_delay_seconds=5)),
         asyncio.create_task(_scheduled_ingestion("AISStream", ingest_maritime_vessels, lambda: get_aisstream_settings().is_configured, 5 * 60)),
         asyncio.create_task(_scheduled_ingestion("NASA FIRMS", ingest_thermal_anomalies, lambda: get_firms_settings().is_configured, 15 * 60)),
         asyncio.create_task(_scheduled_ingestion("CelesTrak catalog cache", refresh_satellite_catalog_cache, lambda: True, 6 * 60 * 60)),
@@ -1211,15 +1212,19 @@ def ingest_opensky_states(
     )
     now = datetime.now(UTC)
     try:
-        records = fetch_aircraft_states(lamin=lamin, lomin=lomin, lamax=lamax, lomax=lomax)
-        persisted_count = 0
-        latest_obs = None
-        for r in records[:1000]:
-            bundle = opensky_aircraft_bundle(r, now)
-            repo.ingest(bundle)
-            persisted_count += 1
-            if latest_obs is None or r.observation_time > latest_obs:
-                latest_obs = r.observation_time
+        records = fetch_aircraft_states(
+            lamin=lamin,
+            lomin=lomin,
+            lamax=lamax,
+            lomax=lomax,
+            request_timeout=20.0,
+            allow_anonymous_fallback=True,
+        )
+        bundles = [opensky_aircraft_bundle(r, now) for r in records[:1000]]
+        persisted_count = repo.ingest_many(bundles) if bundles else 0
+        latest_obs = max((r.observation_time for r in records[:1000]), default=None)
+        if records and lamin is None and lomin is None and lamax is None and lomax is None:
+            _set_aircraft_api_cache([_aircraft_record_to_api(r, truth_class="OBSERVED") for r in records], "observed")
 
         repo.finish_ingestion_run(
             run_id,
@@ -1463,6 +1468,113 @@ def _vessel_record_to_api(r: Any) -> dict[str, Any]:
     }
 
 
+_aircraft_cache_lock = threading.Lock()
+_aircraft_api_cache: dict[str, Any] = {
+    "records": None,
+    "source_kind": "none",
+    "fetched_at": 0.0,
+    "last_live_attempt": 0.0,
+    "refreshing": False,
+}
+
+
+def _clear_aircraft_api_cache() -> None:
+    with _aircraft_cache_lock:
+        _aircraft_api_cache["records"] = None
+        _aircraft_api_cache["source_kind"] = "none"
+        _aircraft_api_cache["fetched_at"] = 0.0
+        _aircraft_api_cache["last_live_attempt"] = 0.0
+        _aircraft_api_cache["refreshing"] = False
+
+
+def _set_aircraft_api_cache(records: list[dict[str, Any]], source_kind: str) -> None:
+    now_mono = time.monotonic()
+    with _aircraft_cache_lock:
+        _aircraft_api_cache["records"] = records
+        _aircraft_api_cache["source_kind"] = source_kind
+        _aircraft_api_cache["fetched_at"] = now_mono
+
+
+def _filter_aircraft_dicts(
+    records: list[dict[str, Any]],
+    min_lon: float | None,
+    min_lat: float | None,
+    max_lon: float | None,
+    max_lat: float | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    if min_lon is not None and min_lat is not None and max_lon is not None and max_lat is not None:
+        filtered: list[dict[str, Any]] = []
+        for rec in records:
+            lon = rec.get("longitude")
+            lat = rec.get("latitude")
+            if lon is None or lat is None:
+                continue
+            if min_lon <= float(lon) <= max_lon and min_lat <= float(lat) <= max_lat:
+                filtered.append(rec)
+                if len(filtered) >= limit:
+                    break
+        return filtered
+    return records[:limit]
+
+
+def _load_fresh_aircraft_from_db_or_live(timeout_sec: float = 3.5) -> tuple[list[dict[str, Any]] | None, str]:
+    now = datetime.now(UTC)
+    try:
+        db_records = WorldRepository().aircraft_states(limit=5000)
+        if db_records:
+            newest_obs: datetime | None = None
+            for rec in db_records[:20]:
+                obs_raw = rec.get("observed_at")
+                if obs_raw:
+                    try:
+                        obs_dt = datetime.fromisoformat(str(obs_raw).replace("Z", "+00:00"))
+                        if newest_obs is None or obs_dt > newest_obs:
+                            newest_obs = obs_dt
+                    except Exception:
+                        pass
+            if newest_obs and (now - newest_obs).total_seconds() < 900 and len(db_records) >= 10:
+                return [_enrich_aircraft_payload(r) for r in db_records], "observed"
+            logger.info("Persisted DB aircraft records are stale (%s); checking live or cached fleet", newest_obs)
+    except Exception as exc:
+        logger.warning("Could not query DB aircraft states: %s", exc)
+
+    if get_opensky_settings().is_configured:
+        with _aircraft_cache_lock:
+            _aircraft_api_cache["last_live_attempt"] = time.monotonic()
+        try:
+            live = fetch_aircraft_states(
+                request_timeout=timeout_sec,
+                allow_anonymous_fallback=True,
+            )
+            if live:
+                return [_aircraft_record_to_api(r, truth_class="OBSERVED") for r in live], "observed"
+        except Exception as exc:
+            logger.warning("Could not fetch live OpenSky aircraft: %s", exc)
+
+    return None, "none"
+
+
+def _trigger_aircraft_cache_refresh() -> None:
+    now_mono = time.monotonic()
+    with _aircraft_cache_lock:
+        if _aircraft_api_cache["refreshing"] or (now_mono - float(_aircraft_api_cache["last_live_attempt"])) < 45.0:
+            return
+        _aircraft_api_cache["refreshing"] = True
+        _aircraft_api_cache["last_live_attempt"] = now_mono
+
+    def _worker() -> None:
+        try:
+            rows, kind = _load_fresh_aircraft_from_db_or_live(timeout_sec=6.0)
+            if rows:
+                _set_aircraft_api_cache(rows, kind)
+        finally:
+            with _aircraft_cache_lock:
+                _aircraft_api_cache["refreshing"] = False
+
+    threading.Thread(target=_worker, name="worldos-aircraft-refresh", daemon=True).start()
+
+
 @app.get("/aircraft/states")
 def list_aircraft_states(
     min_lon: float | None = Query(default=None),
@@ -1482,60 +1594,34 @@ def list_aircraft_states(
     max_lon_f = float(max_lon_v) if max_lon_v is not None else None
     max_lat_f = float(max_lat_v) if max_lat_v is not None else None
 
-    # 1. Query persisted database records first (ensuring freshness)
-    now = datetime.now(UTC)
-    try:
-        db_records = WorldRepository().aircraft_states(
-            min_lon=min_lon_f,
-            min_lat=min_lat_f,
-            max_lon=max_lon_f,
-            max_lat=max_lat_f,
-            limit=limit_v,
-        )
-        if db_records:
-            newest_obs: datetime | None = None
-            for rec in db_records[:20]:
-                obs_raw = rec.get("observed_at")
-                if obs_raw:
-                    try:
-                        obs_dt = datetime.fromisoformat(str(obs_raw).replace("Z", "+00:00"))
-                        if newest_obs is None or obs_dt > newest_obs:
-                            newest_obs = obs_dt
-                    except Exception:
-                        pass
-            if newest_obs and (now - newest_obs).total_seconds() < 900 and len(db_records) >= 10:
-                return [_enrich_aircraft_payload(r) for r in db_records]
-            logger.info("Persisted DB aircraft records are stale (%s); checking live or dynamic fleet", newest_obs)
-    except Exception as exc:
-        logger.warning("Could not query DB aircraft states: %s", exc)
+    # 1. Serve cached global snapshot in milliseconds (stale-while-revalidate avoids HTTP stalls)
+    now_mono = time.monotonic()
+    with _aircraft_cache_lock:
+        cached_records = _aircraft_api_cache["records"]
+        source_kind = _aircraft_api_cache["source_kind"]
+        cache_age = now_mono - float(_aircraft_api_cache["fetched_at"])
 
-    # 2. If DB has no fresh aircraft yet, check bounded cache or fast live read (background scheduler handles slow ingests)
-    if get_opensky_settings().is_configured:
-        try:
-            live = fetch_aircraft_states(
-                lamin=min_lat_f,
-                lomin=min_lon_f,
-                lamax=max_lat_f,
-                lomax=max_lon_f,
-                request_timeout=5.0,
-            )
-            if live:
-                return [_aircraft_record_to_api(r, truth_class="OBSERVED") for r in live[:limit_v]]
-        except Exception as exc:
-            logger.warning("Could not fetch live OpenSky aircraft: %s", exc)
+    if cached_records:
+        if source_kind == "observed" and cache_age < 60.0:
+            return _filter_aircraft_dicts(cached_records, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
+        if source_kind == "observed" and cache_age < 300.0:
+            _trigger_aircraft_cache_refresh()
+            return _filter_aircraft_dicts(cached_records, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
+        if source_kind == "simulated" and cache_age < 25.0:
+            _trigger_aircraft_cache_refresh()
+            return _filter_aircraft_dicts(cached_records, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
 
-    # 3. Fall back to realistic sample commercial flights so viewport is never broken
+    # 2. Cold cache / expired: bounded fast DB or tight OpenSky check (never block 50s)
+    rows, kind = _load_fresh_aircraft_from_db_or_live(timeout_sec=3.5)
+    if rows:
+        _set_aircraft_api_cache(rows, kind)
+        return _filter_aircraft_dicts(rows, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
+
+    # 3. Fast fallback to clearly-marked sample flight corridor while live refresh runs asynchronously
     sample_records = load_sample_aircraft()
-    filtered = []
-    for r in sample_records:
-        if min_lon_f is not None and max_lon_f is not None and not (min_lon_f <= r.longitude <= max_lon_f):
-            continue
-        if min_lat_f is not None and max_lat_f is not None and not (min_lat_f <= r.latitude <= max_lat_f):
-            continue
-        filtered.append(_aircraft_record_to_api(r, truth_class="SIMULATED"))
-        if len(filtered) >= limit_v:
-            break
-    return filtered
+    simulated_rows = [_aircraft_record_to_api(r, truth_class="SIMULATED") for r in sample_records]
+    _set_aircraft_api_cache(simulated_rows, "simulated")
+    return _filter_aircraft_dicts(simulated_rows, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
 
 
 @app.get("/aircraft/states/{icao24}/track")

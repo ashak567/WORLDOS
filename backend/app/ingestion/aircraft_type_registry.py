@@ -108,7 +108,7 @@ def _load_authoritative_table(path_str: str) -> dict[str, dict[str, Any]]:
     return out
 
 
-@functools.lru_cache(maxsize=64)
+@functools.lru_cache(maxsize=2048)
 def _load_mictronics_prefix(zip_path_str: str, prefix: str) -> dict[str, dict[str, Any]]:
     zpath = Path(zip_path_str)
     if not zpath.is_file():

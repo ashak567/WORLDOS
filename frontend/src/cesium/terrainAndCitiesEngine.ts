@@ -113,7 +113,7 @@ export async function syncOsmBuildings(
     try {
       const tileset = await createOsmBuildingsAsync({
         enableShowOutline: false,
-        defaultColor: Color.fromCssColorString('#dce4ee').withAlpha(0.93),
+        defaultColor: Color.fromCssColorString('#6c7b8c').withAlpha(0.95),
       });
       if (viewer.isDestroyed()) {
         tileset.destroy();

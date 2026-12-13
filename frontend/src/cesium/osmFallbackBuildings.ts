@@ -600,29 +600,84 @@ function buildPrimitiveForCell(
   const centerHeight = viewer.scene.globe.getHeight(scratchCarto);
   const baseElevation = Number.isFinite(centerHeight) ? (centerHeight as number) : 0;
 
+  const cosLat = Math.max(0.2, Math.cos((centerLat * Math.PI) / 180));
+  const architecturalTones = [
+    ['#3b4553', '#424d5c', '#485464'], // low residential & industrial (< 14m)
+    ['#4f5e70', '#56667a', '#5d6e83'], // mid-rise urban blocks (14m..31m)
+    ['#63758b', '#6b7e95', '#73869e'], // high-rise apartments (32m..64m)
+    ['#7a8ea6', '#8397af', '#8ca0b8'], // skyline towers (>= 65m)
+  ] as const;
+
   const instances: GeometryInstance[] = [];
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (b.coords.length < 6) continue;
     const positions = Cartesian3.fromDegreesArray(b.coords, ellipsoid);
-    const tone =
-      b.height >= 45
-        ? Color.fromCssColorString('#b6c6d8').withAlpha(0.93)
-        : b.height >= 18
-        ? Color.fromCssColorString('#cdd6e0').withAlpha(0.92)
-        : Color.fromCssColorString('#dbe1e8').withAlpha(0.90);
 
-    let groundH = baseElevation;
-    scratchCarto.longitude = CesiumMath.toRadians(b.coords[0]);
-    scratchCarto.latitude = CesiumMath.toRadians(b.coords[1]);
-    scratchCarto.height = 0;
-    const firstH = viewer.scene.globe.getHeight(scratchCarto);
-    if (Number.isFinite(firstH)) groundH = firstH as number;
+    let minLonB = Infinity;
+    let maxLonB = -Infinity;
+    let minLatB = Infinity;
+    let maxLatB = -Infinity;
+    for (let c = 0; c < b.coords.length; c += 2) {
+      const blon = b.coords[c];
+      const blat = b.coords[c + 1];
+      if (blon < minLonB) minLonB = blon;
+      if (blon > maxLonB) maxLonB = blon;
+      if (blat < minLatB) minLatB = blat;
+      if (blat > maxLatB) maxLatB = blat;
+    }
+    const spanMeters = Math.max(
+      (maxLonB - minLonB) * 111_320 * cosLat,
+      (maxLatB - minLatB) * 111_320,
+    );
+
+    // Restrain untagged massing (especially wide industrial sheds) so unmeasured blocks stay subtle
+    const effectiveHeight = b.hasTaggedHeight
+      ? b.height
+      : spanMeters > 45
+      ? 5.0
+      : 6.0;
+
+    const tier =
+      effectiveHeight >= 65 ? 3 : effectiveHeight >= 32 ? 2 : effectiveHeight >= 14 ? 1 : 0;
+    const hash =
+      Math.abs(Math.round(b.centerLon * 100_000) * 31 + Math.round(b.centerLat * 100_000) * 17) %
+      3;
+    const tone = Color.fromCssColorString(architecturalTones[tier][hash]).withAlpha(0.95);
+
+    // Sample multiple footprint perimeter points + center so hillside buildings never float
+    let minGroundH = Number.isFinite(centerHeight) ? (centerHeight as number) : 0;
+    let maxGroundH = minGroundH;
+    let sumGroundH = Number.isFinite(centerHeight) ? (centerHeight as number) : 0;
+    let sampleCount = Number.isFinite(centerHeight) ? 1 : 0;
+    const vertexPairs = b.coords.length >>> 1;
+    const stride = Math.max(1, Math.floor(vertexPairs / 4));
+    for (let v = 0; v < vertexPairs; v += stride) {
+      scratchCarto.longitude = CesiumMath.toRadians(b.coords[v * 2]);
+      scratchCarto.latitude = CesiumMath.toRadians(b.coords[v * 2 + 1]);
+      scratchCarto.height = 0;
+      const sampleH = viewer.scene.globe.getHeight(scratchCarto);
+      if (Number.isFinite(sampleH)) {
+        const hVal = sampleH as number;
+        if (sampleCount === 0) {
+          minGroundH = hVal;
+          maxGroundH = hVal;
+        } else {
+          if (hVal < minGroundH) minGroundH = hVal;
+          if (hVal > maxGroundH) maxGroundH = hVal;
+        }
+        sumGroundH += hVal;
+        sampleCount++;
+      }
+    }
+    const avgGroundH = sampleCount > 0 ? sumGroundH / sampleCount : 0;
+    const baseHeight = b.minHeight > 0 ? avgGroundH + b.minHeight : minGroundH - 6.0;
+    const roofHeight = Math.max(maxGroundH + 1.8, avgGroundH + effectiveHeight);
 
     const geom = new PolygonGeometry({
       polygonHierarchy: new PolygonHierarchy(positions),
-      height: groundH + (b.minHeight > 0 ? b.minHeight : -3.0),
-      extrudedHeight: groundH + b.height,
+      height: baseHeight,
+      extrudedHeight: roofHeight,
       perPositionHeight: false,
       vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
     });

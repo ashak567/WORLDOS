@@ -54,5 +54,13 @@ try {
   assert.equal(adapted.resolutionScale, preset.resolutionScale, 'resolutionScale remains stable to prevent mid-motion FBO reallocation stalls');
   assert.equal(preset.cloudViewSteps, 24, 'controller must not mutate a preset');
   assert.ok(adapted.cloudViewSteps < 24 && adapted.cloudViewSteps >= 8);
-  console.log('Performance regressions passed: WGS84 horizon occlusion, persistent selection, isolated categories, deletion, viewport retention, late observations, quality hysteresis.');
+
+  const { readFile } = await import('node:fs/promises');
+  const fallbackSrc = await readFile(path.join(process.cwd(), 'src/cesium/osmFallbackBuildings.ts'), 'utf8');
+  assert.ok(!fallbackSrc.includes('#dbe1e8'), 'chalk-white fallback building fill must remain replaced with muted architectural slate');
+  assert.ok(fallbackSrc.includes('minGroundH'), 'fallback buildings must sample multi-point terrain slope elevations');
+  const appSrc = await readFile(path.join(process.cwd(), 'src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('useAdaptivePolling(aircraftOn, regionalScope'), 'aircraft polling must use coarse regional scope to survive city panning');
+
+  console.log('Performance regressions passed: WGS84 horizon occlusion, persistent selection, isolated categories, deletion, viewport retention, late observations, quality hysteresis, muted fallback buildings, regional polling.');
 } finally { await rm(dir, { recursive: true, force: true }); }
