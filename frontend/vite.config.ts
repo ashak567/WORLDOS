@@ -48,6 +48,17 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), cesiumWebgl1ShaderFixPlugin()],
     envDir: path.resolve(__dirname, ".."),
     define: fallbackDefine,
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            cesium: ["cesium"],
+            react: ["react", "react-dom"],
+            lucide: ["lucide-react"],
+          },
+        },
+      },
+    },
     optimizeDeps: {
       esbuildOptions: {
         plugins: [

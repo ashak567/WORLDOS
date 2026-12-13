@@ -26,12 +26,12 @@ export class PerformanceQualityController {
 
   apply(preset: QualityPresetConfig, level: number, moving: boolean): QualityPresetConfig {
     const pressure = Math.max(level, moving ? 1 : 0);
+    // Keep framebuffer resolutionScale stable so Cesium does not reallocate GPU render targets mid-motion.
     return {
       ...preset,
-      resolutionScale: Math.max(0.65, preset.resolutionScale * (1 - pressure * 0.09)),
       msaaSamples: pressure > 0 ? 1 : preset.msaaSamples,
-      maximumScreenSpaceError: preset.maximumScreenSpaceError + pressure * 0.5,
-      cloudViewSteps: preset.enableVolumetricClouds ? Math.max(8, Math.round(preset.cloudViewSteps * (1 - pressure * 0.16))) : 0,
+      maximumScreenSpaceError: preset.maximumScreenSpaceError + pressure * 0.45,
+      cloudViewSteps: preset.enableVolumetricClouds ? Math.max(6, Math.round(preset.cloudViewSteps * (1 - pressure * 0.18))) : 0,
       cloudLightSteps: preset.enableVolumetricClouds ? Math.max(1, preset.cloudLightSteps - Math.ceil(pressure / 2)) : 0,
     };
   }

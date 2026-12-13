@@ -1,0 +1,1287 @@
+{
+  "generatedAt": "2026-12-13T12:51:05.892Z",
+  "baseline_live_prod": {
+    "amd": {
+      "gpuMode": "amd",
+      "adapter": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "coldLoadMs": 12022,
+      "sustained60s": {
+        "samples": 870,
+        "avgFps": 14.19,
+        "medianFps": 29.85,
+        "onePercentLowFps": 2.27,
+        "avgFrameMs": 70.45,
+        "medianFrameMs": 33.5,
+        "p95FrameMs": 224.9,
+        "p99FrameMs": 350,
+        "maxFrameMs": 608.4,
+        "stallsOver50ms": 343,
+        "stallsOver100ms": 201,
+        "cesiumCpuMs": 19.65,
+        "gpuRenderMs": 56.21,
+        "gpuSamples": 822,
+        "commits": 240,
+        "longTasksCount": 137,
+        "longTasksMaxMs": 633,
+        "heapUsedMB": 300.3,
+        "resolutionScale": 0.73,
+        "canvas": [
+          1051,
+          657
+        ],
+        "shaders": 98,
+        "textures": 0,
+        "primitives": [
+          {
+            "type": "Us",
+            "show": true,
+            "length": 325,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": false,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "zl",
+            "show": true,
+            "length": 360,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 1114,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 100,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Do",
+            "show": true,
+            "length": 13,
+            "tilesLoaded": null,
+            "bytes": null
+          }
+        ],
+        "jsMs": 30172.5,
+        "taskMs": 36444.6
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 31.14,
+          "medianFps": 40,
+          "onePercentLowFps": 6,
+          "p95FrameMs": 58.4,
+          "gpuRenderMs": 24.92
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 16.12,
+          "medianFps": 30.03,
+          "onePercentLowFps": 4.8,
+          "p95FrameMs": 183.4,
+          "gpuRenderMs": 57.8
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 13.79,
+          "medianFps": 40,
+          "onePercentLowFps": 4.28,
+          "p95FrameMs": 166.7,
+          "gpuRenderMs": 60.09
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 50.25,
+          "medianFps": 59.88,
+          "onePercentLowFps": 14.41,
+          "p95FrameMs": 41.7,
+          "gpuRenderMs": 13.49
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 48.63,
+          "medianFps": 59.88,
+          "onePercentLowFps": 11.44,
+          "p95FrameMs": 50,
+          "gpuRenderMs": 19.25
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 55.25,
+          "medianFps": 59.88,
+          "onePercentLowFps": 12.63,
+          "p95FrameMs": 41.7,
+          "gpuRenderMs": 18.06
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 37.72,
+          "medianFps": 40,
+          "onePercentLowFps": 9.23,
+          "p95FrameMs": 66.6,
+          "gpuRenderMs": 18.75
+        },
+        {
+          "quality": "medium",
+          "scene": "global",
+          "avgFps": 40.86,
+          "medianFps": 40,
+          "onePercentLowFps": 12.63,
+          "p95FrameMs": 33.4,
+          "gpuRenderMs": 19.22
+        },
+        {
+          "quality": "medium",
+          "scene": "regional-india",
+          "avgFps": 8.18,
+          "medianFps": 6.67,
+          "onePercentLowFps": 5.22,
+          "p95FrameMs": 166.7,
+          "gpuRenderMs": 114.35
+        },
+        {
+          "quality": "medium",
+          "scene": "karnataka-lowangle",
+          "avgFps": 23.84,
+          "medianFps": 59.88,
+          "onePercentLowFps": 3.64,
+          "p95FrameMs": 166.7,
+          "gpuRenderMs": 36.36
+        },
+        {
+          "quality": "medium",
+          "scene": "charminar-hyderabad",
+          "avgFps": 40.95,
+          "medianFps": 60.24,
+          "onePercentLowFps": 3.33,
+          "p95FrameMs": 66.5,
+          "gpuRenderMs": 20.96
+        },
+        {
+          "quality": "medium",
+          "scene": "helsinki-city",
+          "avgFps": 58.68,
+          "medianFps": 119.05,
+          "onePercentLowFps": 6.67,
+          "p95FrameMs": 66.6,
+          "gpuRenderMs": 15.97
+        },
+        {
+          "quality": "medium",
+          "scene": "kuala-lumpur",
+          "avgFps": 17.39,
+          "medianFps": 40,
+          "onePercentLowFps": 3.75,
+          "p95FrameMs": 233.3,
+          "gpuRenderMs": 50.57
+        },
+        {
+          "quality": "medium",
+          "scene": "manhattan-dense",
+          "avgFps": 26.57,
+          "medianFps": 40.16,
+          "onePercentLowFps": 3.43,
+          "p95FrameMs": 133.4,
+          "gpuRenderMs": 28.71
+        }
+      ],
+      "google3dProbe": {
+        "newPageErrors": [],
+        "crashedIntoErrorBoundary": false,
+        "uiSnippet": "WORLDOS\nGLOBAL INTEL\n3D GLOBE\nGOOGLE 3D\nSTREET CAMS\n100\n0\n40\n11:32:56 UTC\nSTAYS & PLACES\nNAVIGATION\nEARTH 3D\nASSISTANT\nOPS TOOLS\nData attribution\nEUMETSAT IR CLOUDS\nCloud image timed out\nCloud image timed out — globe unaffected.\nINTELLIGENCE DOCK\nTRANSIT FEED TELEMETRY\n🚆 125 · 🚌 200\nFeed status: PARTIAL · Last obs: Never · Retrieved: 11:32:05 UTC\nFintraffic trains: 118\nKTMB trains: 7\nRapid KL buses: 60\nRapid Penang buses: 140\nOperator details, India access & vehicle list (325)\nGLOBAL CLIMATE · MONTHLY\n+1.72 °C · 2026-11\nNASA GISTEMP · relative to 1951–1980\nGLOBAL NEWS · GDELT · 24H · STALE\n以"
+      },
+      "topCpuMs": {
+        "(idle)": 61121.9,
+        "getProgramParameter": 14280.1,
+        "(program)": 11452.5,
+        "readPixels": 6768.9,
+        "texImage2D": 4259.8,
+        "Bet": 2293.7,
+        "s.parse": 1855.4,
+        "(anonymous)": 1585.1,
+        "send": 1542.5,
+        "clone": 1532.6,
+        "subtract": 1482.6,
+        "Ye.getUrlComponent": 1458.4,
+        "mt": 1295.8,
+        "x.typeOf.object": 1209.4,
+        "bufferData": 1195.6
+      }
+    },
+    "rtx3050": {
+      "gpuMode": "rtx3050",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 3050 Laptop GPU (0x000025A2)), NVIDIA)",
+      "coldLoadMs": 10519,
+      "sustained60s": {
+        "samples": 2279,
+        "avgFps": 39.25,
+        "medianFps": 59.88,
+        "onePercentLowFps": 3.46,
+        "avgFrameMs": 25.48,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 66.5,
+        "p99FrameMs": 158.3,
+        "maxFrameMs": 1258.4,
+        "stallsOver50ms": 146,
+        "stallsOver100ms": 40,
+        "cesiumCpuMs": 14.46,
+        "gpuRenderMs": 13.93,
+        "gpuSamples": 2042,
+        "commits": 188,
+        "longTasksCount": 112,
+        "longTasksMaxMs": 3648,
+        "heapUsedMB": 254.2,
+        "resolutionScale": 0.91,
+        "canvas": [
+          1310,
+          819
+        ],
+        "shaders": 96,
+        "textures": 0,
+        "primitives": [
+          {
+            "type": "Us",
+            "show": true,
+            "length": 324,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": false,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "zl",
+            "show": true,
+            "length": 360,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 1114,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 100,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Do",
+            "show": true,
+            "length": 13,
+            "tilesLoaded": null,
+            "bytes": null
+          }
+        ],
+        "jsMs": 47642.2,
+        "taskMs": 58122
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 113.17,
+          "medianFps": 120.48,
+          "onePercentLowFps": 17.12,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 8.67
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 56.59,
+          "medianFps": 60.24,
+          "onePercentLowFps": 14.12,
+          "p95FrameMs": 41.6,
+          "gpuRenderMs": 15.64
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 58.25,
+          "medianFps": 59.88,
+          "onePercentLowFps": 12.01,
+          "p95FrameMs": 25.1,
+          "gpuRenderMs": 14.57
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 96.05,
+          "medianFps": 119.05,
+          "onePercentLowFps": 25.27,
+          "p95FrameMs": 16.7,
+          "gpuRenderMs": 9.86
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 77.06,
+          "medianFps": 119.05,
+          "onePercentLowFps": 15.64,
+          "p95FrameMs": 16.8,
+          "gpuRenderMs": 16.44
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 108.54,
+          "medianFps": 120.48,
+          "onePercentLowFps": 47.73,
+          "p95FrameMs": 16.7,
+          "gpuRenderMs": 7.62
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 114.87,
+          "medianFps": 120.48,
+          "onePercentLowFps": 59.88,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 7.11
+        }
+      ],
+      "google3dProbe": {
+        "newPageErrors": [],
+        "crashedIntoErrorBoundary": false,
+        "uiSnippet": "WORLDOS\nGLOBAL INTEL\n3D GLOBE\nGOOGLE 3D\nSTREET CAMS\n100\n0\n40\n11:35:05 UTC\nSTAYS & PLACES\nNAVIGATION\nEARTH 3D\nASSISTANT\nOPS TOOLS\nData attribution\nEUMETSAT IR CLOUDS\n2026-12-13 09:00 UTC\nFrame 1/1 · 2h 35m old\nSome older cloud frames were unavailable; showing loaded imagery — globe unaffected.\nPLAY LOOP\n09:00Z\nINTELLIGENCE DOCK\nTRANSIT FEED TELEMETRY\n🚆 124 · 🚌 200\nFeed status: PARTIAL · Last obs: Never · Retrieved: 11:34:18 UTC\nFintraffic trains: 117\nKTMB trains: 7\nRapid KL buses: 60\nRapid Penang buses: 140\nOperator details, India access & vehicle list (324)\nGLOBAL CLIMATE · MONTHLY\n+1.72 °C "
+      },
+      "topCpuMs": {
+        "(program)": 13323.7,
+        "(idle)": 12641.6,
+        "getProgramParameter": 7225.9,
+        "Met": 5411.4,
+        "s.parse": 3093.5,
+        "Ye.getUrlComponent": 2315.1,
+        "(anonymous)": 2270.7,
+        "dot": 2090.5,
+        "clone": 2083.8,
+        "send": 2053.2,
+        "x.typeOf.object": 1930.4,
+        "subtract": 1930,
+        "set": 1657.2,
+        "mt": 1485.4,
+        "Ls.decodePosition": 1454.9
+      }
+    },
+    "mobileEmu": {
+      "gpuMode": "mobile-emu",
+      "adapter": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "coldLoadMs": 10629,
+      "sustained60s": {
+        "samples": 1973,
+        "avgFps": 34.17,
+        "medianFps": 60.24,
+        "onePercentLowFps": 3.47,
+        "avgFrameMs": 29.27,
+        "medianFrameMs": 16.6,
+        "p95FrameMs": 108.3,
+        "p99FrameMs": 158.3,
+        "maxFrameMs": 916.6,
+        "stallsOver50ms": 302,
+        "stallsOver100ms": 108,
+        "cesiumCpuMs": 16.66,
+        "gpuRenderMs": 26.59,
+        "gpuSamples": 1324,
+        "commits": 184,
+        "longTasksCount": 149,
+        "longTasksMaxMs": 3169,
+        "heapUsedMB": 237.9,
+        "resolutionScale": 0.73,
+        "canvas": [
+          284,
+          616
+        ],
+        "shaders": 93,
+        "textures": 0,
+        "primitives": [
+          {
+            "type": "Us",
+            "show": true,
+            "length": 317,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": false,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "zl",
+            "show": true,
+            "length": 220,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 0,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 1114,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Us",
+            "show": true,
+            "length": 100,
+            "tilesLoaded": null,
+            "bytes": null
+          },
+          {
+            "type": "Do",
+            "show": true,
+            "length": 13,
+            "tilesLoaded": null,
+            "bytes": null
+          }
+        ],
+        "jsMs": 38870.2,
+        "taskMs": 46867.4
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 107.68,
+          "medianFps": 120.48,
+          "onePercentLowFps": 10.21,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 8.63
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 22.66,
+          "medianFps": 30.03,
+          "onePercentLowFps": 6.67,
+          "p95FrameMs": 133.3,
+          "gpuRenderMs": 39.06
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 14.65,
+          "medianFps": 23.98,
+          "onePercentLowFps": 3.16,
+          "p95FrameMs": 191.5,
+          "gpuRenderMs": 57.97
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 33.5,
+          "medianFps": 59.88,
+          "onePercentLowFps": 6.49,
+          "p95FrameMs": 108.3,
+          "gpuRenderMs": 28.65
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 65.12,
+          "medianFps": 119.05,
+          "onePercentLowFps": 11.62,
+          "p95FrameMs": 50,
+          "gpuRenderMs": 14.42
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 118.86,
+          "medianFps": 120.48,
+          "onePercentLowFps": 66.14,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 7.05
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 102.86,
+          "medianFps": 120.48,
+          "onePercentLowFps": 17.8,
+          "p95FrameMs": 16.7,
+          "gpuRenderMs": 9.75
+        }
+      ],
+      "google3dProbe": {
+        "newPageErrors": [],
+        "crashedIntoErrorBoundary": true,
+        "uiSnippet": "WORLDOS TACTICAL RECOVERY\n\nA rendering exception was safely intercepted by the system defense boundary. You can restore tactical operations immediately.\n\nThis object was destroyed, i.e., destroy() was called.\nResume Session\nReload"
+      },
+      "topCpuMs": {
+        "(idle)": 33923.4,
+        "getProgramParameter": 11565.2,
+        "(program)": 10753.1,
+        "readPixels": 3870.3,
+        "dot": 3713.7,
+        "x.typeOf.object": 2289.3,
+        "Ls.decodePosition": 2184,
+        "subtract": 1861.8,
+        "Met": 1754.1,
+        "un.decompressTextureCoordinates": 1652.3,
+        "texImage2D": 1514.1,
+        "Yn.rayTriangleParametric": 1454.7,
+        "Qdt": 1436.9,
+        "s.parse": 1412.9,
+        "send": 1373.2
+      }
+    }
+  },
+  "after_v4_with_ion_osm96188_and_live_feeds": {
+    "amd": {
+      "gpuMode": "amd",
+      "adapter": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "coldLoadMs": 6383,
+      "sustained60s": {
+        "samples": 2976,
+        "avgFps": 49.43,
+        "medianFps": 59.88,
+        "onePercentLowFps": 8.63,
+        "avgFrameMs": 20.23,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 50,
+        "p99FrameMs": 91.7,
+        "maxFrameMs": 166.7,
+        "stallsOver50ms": 148,
+        "stallsOver100ms": 20,
+        "cesiumCpuMs": 10.27,
+        "gpuRenderMs": 12.11,
+        "gpuSamples": 2502,
+        "commits": 226,
+        "longTasksCount": 31,
+        "longTasksMaxMs": 162,
+        "heapUsedMB": 318.1,
+        "resolutionScale": 1,
+        "canvas": [
+          1440,
+          900
+        ],
+        "tilesets": [
+          {
+            "show": true,
+            "tilesLoaded": 117,
+            "memMB": 72.01
+          }
+        ],
+        "jsMs": 37280.7,
+        "taskMs": 51963.9
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 120,
+          "medianFps": 120.48,
+          "onePercentLowFps": 115.94,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 6.05,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 113.44,
+          "medianFps": 120.48,
+          "onePercentLowFps": 19.98,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 7.63,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 28.42,
+          "medianFps": 40,
+          "onePercentLowFps": 3.16,
+          "p95FrameMs": 83.6,
+          "gpuRenderMs": 23.66,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 12,
+              "memMB": 0.46
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 98.69,
+          "medianFps": 120.48,
+          "onePercentLowFps": 11.43,
+          "p95FrameMs": 8.7,
+          "gpuRenderMs": 10.74,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 28,
+              "memMB": 10.44
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 87.66,
+          "medianFps": 119.05,
+          "onePercentLowFps": 11.72,
+          "p95FrameMs": 25,
+          "gpuRenderMs": 11.59,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 50,
+              "memMB": 26.99
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 76.31,
+          "medianFps": 119.05,
+          "onePercentLowFps": 10,
+          "p95FrameMs": 58.4,
+          "gpuRenderMs": 20.74,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 71,
+              "memMB": 43.97
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 27.91,
+          "medianFps": 59.17,
+          "onePercentLowFps": 8.58,
+          "p95FrameMs": 100,
+          "gpuRenderMs": 29.34,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "global",
+          "avgFps": 120,
+          "medianFps": 120.48,
+          "onePercentLowFps": 116.96,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 5.46,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "regional-india",
+          "avgFps": 119.69,
+          "medianFps": 120.48,
+          "onePercentLowFps": 94.56,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 5.5,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "karnataka-lowangle",
+          "avgFps": 45,
+          "medianFps": 119.05,
+          "onePercentLowFps": 8.89,
+          "p95FrameMs": 100,
+          "gpuRenderMs": 26.24,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "charminar-hyderabad",
+          "avgFps": 68.13,
+          "medianFps": 119.05,
+          "onePercentLowFps": 9.23,
+          "p95FrameMs": 75.1,
+          "gpuRenderMs": 15.41,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "helsinki-city",
+          "avgFps": 84.37,
+          "medianFps": 120.48,
+          "onePercentLowFps": 12.86,
+          "p95FrameMs": 33.3,
+          "gpuRenderMs": 14.14,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "kuala-lumpur",
+          "avgFps": 119.43,
+          "medianFps": 120.48,
+          "onePercentLowFps": 84.18,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 7.25,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        },
+        {
+          "quality": "medium",
+          "scene": "manhattan-dense",
+          "avgFps": 73.89,
+          "medianFps": 119.05,
+          "onePercentLowFps": 9.24,
+          "p95FrameMs": 25.1,
+          "gpuRenderMs": 13.54,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        }
+      ],
+      "google3dProbe": {
+        "tilesets": [
+          {
+            "show": false,
+            "loaded": 117,
+            "memMB": 72.04
+          },
+          {
+            "show": true,
+            "loaded": 339,
+            "memMB": 255.83
+          }
+        ],
+        "uiErr": false,
+        "newPageErrors": [],
+        "transitPickInfo": {
+          "foundCol": true,
+          "count": 308,
+          "target": {
+            "x": 561.1188388933342,
+            "y": 250.06818467372693,
+            "name": "Fintraffic trains · 8876",
+            "mode": "train",
+            "feed": "fi-digitraffic"
+          }
+        },
+        "transitPicked": false
+      },
+      "topCpuMs": {
+        "(idle)": 42249.3,
+        "(program)": 22803.5,
+        "getProgramParameter": 6974.1,
+        "readPixels": 5967.2,
+        "send": 3835.5,
+        "equals": 3796,
+        "a.parse": 3194.7,
+        "clone": 2939.8,
+        "set": 2837.2,
+        "wae": 2523.6,
+        "(anonymous)": 2411.1,
+        "createImageBitmap": 2064.8
+      }
+    },
+    "rtx3050": {
+      "gpuMode": "rtx3050",
+      "adapter": "ANGLE (NVIDIA, Vulkan 1.4.357 (NVIDIA NVIDIA GeForce RTX 3050 Laptop GPU (0x000025A2)), NVIDIA)",
+      "coldLoadMs": 7218,
+      "sustained60s": {
+        "samples": 4401,
+        "avgFps": 72.11,
+        "medianFps": 119.05,
+        "onePercentLowFps": 21.33,
+        "avgFrameMs": 13.87,
+        "medianFrameMs": 8.4,
+        "p95FrameMs": 25,
+        "p99FrameMs": 33.4,
+        "maxFrameMs": 100,
+        "stallsOver50ms": 10,
+        "stallsOver100ms": 0,
+        "cesiumCpuMs": 9.66,
+        "gpuRenderMs": 6.56,
+        "gpuSamples": 3285,
+        "commits": 207,
+        "longTasksCount": 8,
+        "longTasksMaxMs": 89,
+        "heapUsedMB": 301.4,
+        "resolutionScale": 1,
+        "canvas": [
+          1440,
+          900
+        ],
+        "tilesets": [
+          {
+            "show": true,
+            "tilesLoaded": 117,
+            "memMB": 72.42
+          }
+        ],
+        "jsMs": 39476.8,
+        "taskMs": 56046.9
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 119.37,
+          "medianFps": 120.48,
+          "onePercentLowFps": 79.52,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 4.85,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 119.69,
+          "medianFps": 120.48,
+          "onePercentLowFps": 95.01,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 4.26,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 52.16,
+          "medianFps": 59.88,
+          "onePercentLowFps": 23.98,
+          "p95FrameMs": 25.1,
+          "gpuRenderMs": 10.21,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 12,
+              "memMB": 0.46
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 116.3,
+          "medianFps": 120.48,
+          "onePercentLowFps": 59.67,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 5.55,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 28,
+              "memMB": 10.44
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 103.14,
+          "medianFps": 120.48,
+          "onePercentLowFps": 39.92,
+          "p95FrameMs": 16.7,
+          "gpuRenderMs": 6.55,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 50,
+              "memMB": 26.99
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 78.77,
+          "medianFps": 119.05,
+          "onePercentLowFps": 25.71,
+          "p95FrameMs": 25,
+          "gpuRenderMs": 8.92,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 71,
+              "memMB": 43.97
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 66.83,
+          "medianFps": 60.24,
+          "onePercentLowFps": 21.17,
+          "p95FrameMs": 25.1,
+          "gpuRenderMs": 9.16,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 87,
+              "memMB": 65.76
+            }
+          ]
+        }
+      ],
+      "google3dProbe": {
+        "tilesets": [
+          {
+            "show": false,
+            "loaded": 117,
+            "memMB": 72.46
+          },
+          {
+            "show": true,
+            "loaded": 410,
+            "memMB": 255.95
+          }
+        ],
+        "uiErr": false,
+        "newPageErrors": [],
+        "transitPickInfo": {
+          "foundCol": true,
+          "count": 306,
+          "target": {
+            "x": 609.7599456051197,
+            "y": 399.49523361239386,
+            "name": "Fintraffic trains · 8884",
+            "mode": "train",
+            "feed": "fi-digitraffic"
+          }
+        },
+        "transitPicked": false
+      },
+      "topCpuMs": {
+        "(idle)": 20867.1,
+        "(program)": 20613.2,
+        "a.parse": 3740,
+        "send": 3673.8,
+        "set": 3303.9,
+        "(anonymous)": 2479.7,
+        "equals": 2087.9,
+        "wae": 2022.5,
+        "clone": 1865.1,
+        "createImageBitmap": 1852.4,
+        "Se.getUrlComponent": 1703.9,
+        "getBufferSubData": 1654.4
+      }
+    },
+    "mobileEmu": {
+      "gpuMode": "mobile-emu",
+      "adapter": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "coldLoadMs": 5964,
+      "sustained60s": {
+        "samples": 4867,
+        "avgFps": 78.81,
+        "medianFps": 119.05,
+        "onePercentLowFps": 8.7,
+        "avgFrameMs": 12.69,
+        "medianFrameMs": 8.4,
+        "p95FrameMs": 41.6,
+        "p99FrameMs": 75.1,
+        "maxFrameMs": 266.7,
+        "stallsOver50ms": 170,
+        "stallsOver100ms": 24,
+        "cesiumCpuMs": 6.65,
+        "gpuRenderMs": 12.94,
+        "gpuSamples": 2226,
+        "commits": 249,
+        "longTasksCount": 31,
+        "longTasksMaxMs": 266,
+        "heapUsedMB": 226.9,
+        "resolutionScale": 1,
+        "canvas": [
+          390,
+          844
+        ],
+        "tilesets": [
+          {
+            "show": true,
+            "tilesLoaded": 47,
+            "memMB": 2.35
+          }
+        ],
+        "jsMs": 21400.3,
+        "taskMs": 34724.4
+      },
+      "scenes": [
+        {
+          "quality": "high",
+          "scene": "global",
+          "avgFps": 120,
+          "medianFps": 120.48,
+          "onePercentLowFps": 117.65,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 3.6,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "regional-india",
+          "avgFps": 120,
+          "medianFps": 120.48,
+          "onePercentLowFps": 117.3,
+          "p95FrameMs": 8.4,
+          "gpuRenderMs": 2.78,
+          "tilesets": [
+            {
+              "show": false,
+              "tilesLoaded": 0,
+              "memMB": 0
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "karnataka-lowangle",
+          "avgFps": 102.66,
+          "medianFps": 120.48,
+          "onePercentLowFps": 12.3,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 5.16,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 11,
+              "memMB": 0.45
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "charminar-hyderabad",
+          "avgFps": 115.71,
+          "medianFps": 120.48,
+          "onePercentLowFps": 29.38,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 3.81,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 14,
+              "memMB": 0.65
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "helsinki-city",
+          "avgFps": 106,
+          "medianFps": 120.48,
+          "onePercentLowFps": 10.44,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 3.34,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 20,
+              "memMB": 1.02
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "kuala-lumpur",
+          "avgFps": 113.71,
+          "medianFps": 120.48,
+          "onePercentLowFps": 18.44,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 3.14,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 26,
+              "memMB": 1.22
+            }
+          ]
+        },
+        {
+          "quality": "high",
+          "scene": "manhattan-dense",
+          "avgFps": 114.31,
+          "medianFps": 120.48,
+          "onePercentLowFps": 23.98,
+          "p95FrameMs": 8.5,
+          "gpuRenderMs": 3.6,
+          "tilesets": [
+            {
+              "show": true,
+              "tilesLoaded": 33,
+              "memMB": 1.89
+            }
+          ]
+        }
+      ],
+      "google3dProbe": {
+        "tilesets": [
+          {
+            "show": false,
+            "loaded": 47,
+            "memMB": 2.35
+          },
+          {
+            "show": true,
+            "loaded": 158,
+            "memMB": 130.12
+          }
+        ],
+        "uiErr": false,
+        "newPageErrors": [],
+        "transitPickInfo": {
+          "foundCol": true,
+          "count": 305,
+          "target": null
+        },
+        "transitPicked": false
+      },
+      "topCpuMs": {
+        "(idle)": 63095.7,
+        "(program)": 17030.9,
+        "getProgramParameter": 5629.8,
+        "readPixels": 2383.8,
+        "send": 2147.8,
+        "texImage2D": 1251.3,
+        "createImageBitmap": 1232.2,
+        "equals": 1194.4,
+        "a.parse": 1108.1,
+        "(garbage collector)": 1048.4,
+        "clone": 1041.6,
+        "(anonymous)": 943.7
+      }
+    },
+    "rtx3050_manhattan_sustained_60s": {
+      "samples": 7020,
+      "avgFps": 115.94,
+      "medianFps": 120.48,
+      "onePercentLowFps": 43.86,
+      "p95FrameMs": 8.4,
+      "p99FrameMs": 16.7,
+      "maxFrameMs": 133.3,
+      "gpuRenderMs": 4.04
+    }
+  }
+}

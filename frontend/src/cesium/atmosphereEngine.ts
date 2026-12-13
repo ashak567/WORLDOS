@@ -84,16 +84,16 @@ export function getQualitySettings(
       return {
         profile: 'ultra',
         label: 'ULTRA',
-        resolutionScale: isMobile ? 1.15 : 1.5,
-        msaaSamples: isMobile ? 1 : 4,
-        maximumScreenSpaceError: isMobile ? 1.5 : 1.15,
+        resolutionScale: isMobile ? 1.15 : 1.35,
+        msaaSamples: isMobile ? 1 : 2,
+        maximumScreenSpaceError: isMobile ? 1.5 : 1.25,
         enableHdr: true,
         perFragmentAtmosphere: true,
         enableShadows: true,
         enableVolumetricClouds: true,
-        cloudViewSteps: 44,
-        cloudLightSteps: 6,
-        cloudTextureScale: 0.45,
+        cloudViewSteps: 24,
+        cloudLightSteps: 3,
+        cloudTextureScale: isMobile ? 0.28 : 0.36,
         enableOsmBuildings: true,
         enableAtmosphere: true,
       };
@@ -103,14 +103,14 @@ export function getQualitySettings(
         label: 'HIGH',
         resolutionScale: 1.0,
         msaaSamples: 1,
-        maximumScreenSpaceError: isMobile ? 1.8 : 1.45,
+        maximumScreenSpaceError: isMobile ? 1.8 : 1.5,
         enableHdr: true,
         perFragmentAtmosphere: true,
-        enableShadows: true,
+        enableShadows: false,
         enableVolumetricClouds: true,
-        cloudViewSteps: 24,
-        cloudLightSteps: 3,
-        cloudTextureScale: 0.4,
+        cloudViewSteps: 14,
+        cloudLightSteps: 2,
+        cloudTextureScale: isMobile ? 0.24 : 0.30,
         enableOsmBuildings: true,
         enableAtmosphere: true,
       };
@@ -118,17 +118,17 @@ export function getQualitySettings(
       return {
         profile: 'medium',
         label: 'MEDIUM',
-        resolutionScale: 0.9,
+        resolutionScale: 1.0,
         msaaSamples: 1,
-        maximumScreenSpaceError: 2.0,
+        maximumScreenSpaceError: 1.9,
         enableHdr: true,
         perFragmentAtmosphere: false,
         enableShadows: false,
         enableVolumetricClouds: true,
-        cloudViewSteps: 16,
-        cloudLightSteps: 2,
-        cloudTextureScale: 0.32,
-        enableOsmBuildings: false,
+        cloudViewSteps: 10,
+        cloudLightSteps: 1,
+        cloudTextureScale: isMobile ? 0.22 : 0.28,
+        enableOsmBuildings: true,
         enableAtmosphere: true,
       };
     case 'low':
@@ -214,6 +214,11 @@ export function computeJulianDateForSunMode(
 const scratchSunPos = new Cartesian3();
 const scratchSurfaceNormal = new Cartesian3();
 const scratchIcrfToFixed = new Matrix3();
+const scratchSurfacePos = new Cartesian3();
+const scratchGlobeRayleigh = new Cartesian3(5.5e-6, 13.0e-6, 22.4e-6);
+const scratchGlobeMie = new Cartesian3(21e-6, 21e-6, 21e-6);
+const scratchSkyRayleigh = new Cartesian3(5.5e-6, 13.0e-6, 22.4e-6);
+const scratchSkyMie = new Cartesian3(21e-6, 21e-6, 21e-6);
 
 export function estimateSolarElevationDeg(
   viewer: Viewer,
@@ -228,8 +233,8 @@ export function estimateSolarElevationDeg(
       Matrix3.multiplyByVector(icrfToFixed, scratchSunPos, scratchSunPos);
     }
     const sunDirNorm = Cartesian3.normalize(scratchSunPos, scratchSunPos);
-    const surfacePos = Cartesian3.fromDegrees(lonDeg, latDeg, 0);
-    const up = viewer.scene.globe.ellipsoid.geodeticSurfaceNormal(surfacePos, scratchSurfaceNormal);
+    Cartesian3.fromDegrees(lonDeg, latDeg, 0, viewer.scene.globe.ellipsoid, scratchSurfacePos);
+    const up = viewer.scene.globe.ellipsoid.geodeticSurfaceNormal(scratchSurfacePos, scratchSurfaceNormal);
     const dotVal = clamp(Cartesian3.dot(sunDirNorm, up), -1, 1);
     return CesiumMath.toDegrees(Math.asin(dotVal));
   } catch {
@@ -277,22 +282,25 @@ export function applyContinuousAtmosphere(
   const spaceFactor = smoothstep(35_000, 1_400_000, cameraAltMeters);
   const lowAltFactor = 1.0 - smoothstep(1_800, 95_000, cameraAltMeters);
   const goldenWeight = smoothstep(-6, 8, solarElevationDeg) * (1.0 - smoothstep(8, 28, solarElevationDeg));
-  const daylightWeight = smoothstep(-4, 15, solarElevationDeg);
+  const daylightWeight = smoothstep(-5, 16, solarElevationDeg);
 
   // Earth Rayleigh scattering calibrated for natural ocean-blue scatter & warm limb sunset
-  globe.atmosphereRayleighCoefficient = new Cartesian3(5.5e-6, 13.0e-6, 22.4e-6);
-  globe.atmosphereMieCoefficient = new Cartesian3(
+  Cartesian3.fromElements(5.5e-6, 13.0e-6, 22.4e-6, scratchGlobeRayleigh);
+  Cartesian3.fromElements(
     mix(21e-6, 29e-6, goldenWeight),
     mix(21e-6, 24e-6, goldenWeight),
     21e-6,
+    scratchGlobeMie,
   );
+  globe.atmosphereRayleighCoefficient = scratchGlobeRayleigh;
+  globe.atmosphereMieCoefficient = scratchGlobeMie;
   globe.atmosphereRayleighScaleHeight = 10000;
-  globe.atmosphereMieScaleHeight = mix(3200, 4400, goldenWeight);
-  globe.atmosphereMieAnisotropy = mix(0.82, 0.91, goldenWeight);
-  globe.atmosphereLightIntensity = mix(13.5, 22.0, spaceFactor);
-  globe.atmosphereBrightnessShift = mix(0.06 * daylightWeight, 0.02, spaceFactor);
-  globe.atmosphereSaturationShift = mix(0.08, 0.02, spaceFactor);
-  globe.atmosphereHueShift = goldenWeight * 0.02;
+  globe.atmosphereMieScaleHeight = mix(3400, 4600, goldenWeight);
+  globe.atmosphereMieAnisotropy = mix(0.82, 0.90, goldenWeight);
+  globe.atmosphereLightIntensity = mix(15.5, 22.5, spaceFactor);
+  globe.atmosphereBrightnessShift = mix(0.10 + 0.08 * daylightWeight, 0.03, spaceFactor);
+  globe.atmosphereSaturationShift = mix(0.06, 0.02, spaceFactor);
+  globe.atmosphereHueShift = goldenWeight * 0.018;
 
   if (scene.atmosphere) {
     scene.atmosphere.dynamicLighting = DynamicAtmosphereLightingType.SUNLIGHT;
@@ -301,31 +309,34 @@ export function applyContinuousAtmosphere(
   if (scene.skyAtmosphere) {
     scene.skyAtmosphere.show = true;
     scene.skyAtmosphere.perFragmentAtmosphere = preset.perFragmentAtmosphere;
-    scene.skyAtmosphere.atmosphereRayleighCoefficient = new Cartesian3(5.5e-6, 13.0e-6, 22.4e-6);
-    scene.skyAtmosphere.atmosphereMieCoefficient = new Cartesian3(
-      mix(21e-6, 30e-6, goldenWeight),
-      mix(21e-6, 25e-6, goldenWeight),
+    Cartesian3.fromElements(5.5e-6, 13.0e-6, 22.4e-6, scratchSkyRayleigh);
+    Cartesian3.fromElements(
+      mix(21e-6, 29e-6, goldenWeight),
+      mix(21e-6, 24e-6, goldenWeight),
       21e-6,
+      scratchSkyMie,
     );
+    scene.skyAtmosphere.atmosphereRayleighCoefficient = scratchSkyRayleigh;
+    scene.skyAtmosphere.atmosphereMieCoefficient = scratchSkyMie;
     scene.skyAtmosphere.atmosphereRayleighScaleHeight = 10000;
-    scene.skyAtmosphere.atmosphereMieScaleHeight = mix(3200, 4600, goldenWeight);
-    scene.skyAtmosphere.atmosphereMieAnisotropy = mix(0.84, 0.92, goldenWeight);
-    scene.skyAtmosphere.atmosphereLightIntensity = mix(15.0, 24.0, spaceFactor);
-    scene.skyAtmosphere.brightnessShift = mix(0.24 * daylightWeight, 0.14, spaceFactor);
-    scene.skyAtmosphere.saturationShift = mix(0.14, 0.06, spaceFactor);
-    scene.skyAtmosphere.hueShift = goldenWeight * 0.025;
+    scene.skyAtmosphere.atmosphereMieScaleHeight = mix(3400, 4600, goldenWeight);
+    scene.skyAtmosphere.atmosphereMieAnisotropy = mix(0.84, 0.91, goldenWeight);
+    scene.skyAtmosphere.atmosphereLightIntensity = mix(15.5, 23.0, spaceFactor);
+    scene.skyAtmosphere.brightnessShift = mix(0.10 + 0.14 * daylightWeight, 0.12, spaceFactor);
+    scene.skyAtmosphere.saturationShift = mix(0.10, 0.05, spaceFactor);
+    scene.skyAtmosphere.hueShift = goldenWeight * 0.022;
   }
 
   if (scene.fog) {
     scene.fog.enabled = true;
     scene.fog.density = isCockpit
-      ? 0.000022
-      : mix(0.000022, 0.00016, lowAltFactor);
+      ? 0.000018
+      : mix(0.000016, 0.000072, lowAltFactor);
     scene.fog.visualDensityScalar = isCockpit
       ? 0.14
-      : mix(0.06, 0.34, lowAltFactor);
-    scene.fog.screenSpaceErrorFactor = isCockpit ? 1.1 : 1.8;
-    scene.fog.minimumBrightness = isCockpit ? 0.25 : mix(0.03, 0.14, daylightWeight);
+      : mix(0.06, 0.24, lowAltFactor);
+    scene.fog.screenSpaceErrorFactor = isCockpit ? 1.1 : 1.6;
+    scene.fog.minimumBrightness = isCockpit ? 0.28 : mix(0.14, 0.34, daylightWeight) + goldenWeight * 0.08;
   }
 
   if (scene.skyBox) scene.skyBox.show = true;

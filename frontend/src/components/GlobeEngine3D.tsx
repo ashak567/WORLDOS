@@ -121,6 +121,7 @@ import {
   destroyTerrainCitiesState,
   syncOsmBuildings,
   syncTerrainAndBathymetry,
+  updateOsmBuildingsVisibilityForAltitude,
 } from '../cesium/terrainAndCitiesEngine';
 import {
   DensityPoint,
@@ -136,8 +137,12 @@ import {
 
 // Cesium asset base path configuration
 (window as any).CESIUM_BASE_URL = '/cesium/';
-Ion.defaultAccessToken = import.meta.env.VITE_CESIUM_ION_TOKEN ?? '';
-GoogleMaps.defaultApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '';
+const CONFIGURED_ION_TOKEN = (import.meta.env.VITE_CESIUM_ION_TOKEN ?? '').trim();
+const CONFIGURED_GOOGLE_MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
+Ion.defaultAccessToken = CONFIGURED_ION_TOKEN;
+// Leave GoogleMaps.defaultApiKey undefined when absent so createGooglePhotorealistic3DTileset
+// uses Cesium Ion Asset 2275207 instead of sending an empty ?key= that returns HTTP 403.
+GoogleMaps.defaultApiKey = CONFIGURED_GOOGLE_MAPS_KEY ? CONFIGURED_GOOGLE_MAPS_KEY : undefined;
 
 function isWebgl2Context(viewer: Viewer): boolean { return Boolean((viewer.scene as any).context?.webgl2); }
 
@@ -414,6 +419,10 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
   cloudFrameRef.current = cloudFrame;
   const qualityProfileRef = useRef<GraphicsQualityProfile>(qualityProfile);
   qualityProfileRef.current = qualityProfile;
+  const osmBuildingsEnabledRef = useRef<boolean>(osmBuildingsEnabled);
+  osmBuildingsEnabledRef.current = osmBuildingsEnabled;
+  const basemapModeRef = useRef<BasemapMode>(basemapMode);
+  basemapModeRef.current = basemapMode;
   const sunTimeModeRef = useRef<SunTimeOfDayMode>(sunTimeMode);
   sunTimeModeRef.current = sunTimeMode;
   const layersRef = useRef<LayerDefinition[]>(layers);
@@ -559,9 +568,9 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           viewer.camera.cancelFlight();
           viewer.clock.currentTime = JulianDate.now();
         } catch {}
-        viewer.scene.globe.maximumScreenSpaceError = isMobileRef.current ? 2.5 : 2.0;
+        viewer.scene.globe.maximumScreenSpaceError = isMobileRef.current ? 2.2 : 1.9;
         viewer.scene.globe.preloadSiblings = false;
-        viewer.scene.globe.preloadAncestors = false;
+        viewer.scene.globe.preloadAncestors = true;
         if (viewer.scene.fog) {
           viewer.scene.fog.density = 0.000035;
           viewer.scene.fog.visualDensityScalar = 0.15;
@@ -703,29 +712,98 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       // even if external tiles are slow or blocked on mobile connections.
       viewer.imageryLayers.addImageryProvider(createBundledEarthProvider());
 
-      const googleMapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
       if (mode === 'google-3d' && allowGoogleTiles) {
         // Keep the crisp raster globe visible while the photorealistic tileset loads.
         applyImageryLayers(viewer, 'satellite-hybrid', false);
         const googleRequestId = imageryRequestRef.current;
-        const tileOptions = googleMapsApiKey ? { key: googleMapsApiKey } : { onlyUsingWithGoogleGeocoder: true };
-        createGooglePhotorealistic3DTileset(
-          tileOptions as any,
-          { showCreditsOnScreen: true, cacheBytes: 192 * 1024 * 1024, maximumCacheOverflowBytes: 64 * 1024 * 1024, maximumScreenSpaceError: 16, cullRequestsWhileMoving: true, preloadWhenHidden: false }
-        ).then((tileset) => {
-          if (viewer.isDestroyed() || googleRequestId !== imageryRequestRef.current) {
-            tileset.destroy();
-            return;
+        const hasDirectKey = Boolean(CONFIGURED_GOOGLE_MAPS_KEY);
+        const hasIonToken = Boolean(Ion.defaultAccessToken);
+
+        if (!hasDirectKey && !hasIonToken) {
+          setSurfaceNotice('Photorealistic 3D requires a Cesium Ion or Google Maps token · showing Satellite + OSM Buildings');
+          return;
+        }
+
+        const tilesetOptions = {
+          showCreditsOnScreen: true,
+          cacheBytes: isMobileRef.current ? 128 * 1024 * 1024 : 256 * 1024 * 1024,
+          maximumCacheOverflowBytes: 64 * 1024 * 1024,
+          maximumScreenSpaceError: isMobileRef.current ? 18 : 14,
+          skipLevelOfDetail: true,
+          baseScreenSpaceError: 512,
+          skipScreenSpaceErrorFactor: 8,
+          skipLevels: 1,
+          cullRequestsWhileMoving: true,
+          cullRequestsWhileMovingMultiplier: 60,
+          preloadWhenHidden: false,
+          loadSiblings: false,
+        };
+
+        const loadPhotorealistic = async (): Promise<Cesium3DTileset> => {
+          if (hasDirectKey) {
+            try {
+              return await createGooglePhotorealistic3DTileset(
+                { key: CONFIGURED_GOOGLE_MAPS_KEY, onlyUsingWithGoogleGeocoder: true } as any,
+                tilesetOptions,
+              );
+            } catch (directErr) {
+              if (!hasIonToken) throw directErr;
+              console.warn('Direct Google Map Tiles key unavailable, trying Cesium Ion Asset 2275207:', directErr);
+            }
           }
-          googleTilesetRef.current = tileset;
-          viewer.scene.primitives.add(tileset);
-          viewer.scene.requestRender();
-        }).catch((err) => {
-          if (viewer.isDestroyed() || googleRequestId !== imageryRequestRef.current) return;
-          console.warn('Google 3D Tiles load issue, falling back to raster satellite:', err);
-          setSurfaceNotice('Photorealistic 3D tiles unavailable · showing satellite terrain');
-          applyImageryLayers(viewer, 'satellite-hybrid', false);
-        });
+          GoogleMaps.defaultApiKey = undefined;
+          return await createGooglePhotorealistic3DTileset(
+            { onlyUsingWithGoogleGeocoder: true } as any,
+            tilesetOptions,
+          );
+        };
+
+        void loadPhotorealistic()
+          .then((tileset) => {
+            if (viewer.isDestroyed() || googleRequestId !== imageryRequestRef.current) {
+              tileset.destroy();
+              return;
+            }
+            googleTilesetRef.current = tileset;
+            viewer.scene.primitives.add(tileset);
+            const removeInitialListener = tileset.initialTilesLoaded.addEventListener(() => {
+              if (!viewer.isDestroyed() && googleTilesetRef.current === tileset) {
+                viewer.scene.globe.show = false;
+                viewer.scene.requestRender();
+              }
+              removeInitialListener();
+            });
+            void syncOsmBuildings(viewer, terrainCitiesRef.current, false, 'google-3d');
+            setSurfaceNotice('Google Photorealistic 3D active · regional mesh coverage varies');
+            viewer.scene.requestRender();
+          })
+          .catch((err) => {
+            if (viewer.isDestroyed() || googleRequestId !== imageryRequestRef.current) return;
+            console.warn('Google 3D Tiles load issue, retaining satellite + 3D buildings fallback:', err);
+            // Never invoke applyImageryLayers again here: satellite-hybrid is already mounted above.
+            const carto = viewer.camera.positionCartographic;
+            const preset = getQualitySettings(
+              qualityProfileRef.current,
+              isMobileRef.current,
+              isSoftwareRendererRef.current,
+            );
+            void syncOsmBuildings(
+              viewer,
+              terrainCitiesRef.current,
+              Boolean(osmBuildingsEnabledRef.current && preset.enableOsmBuildings),
+              'satellite-hybrid',
+              {
+                isMobile: isMobileRef.current,
+                enableShadows: preset.enableShadows,
+                isLowTier: preset.profile === 'medium',
+                latDeg: carto ? CesiumMath.toDegrees(carto.latitude) : undefined,
+                lonDeg: carto ? CesiumMath.toDegrees(carto.longitude) : undefined,
+                cameraAltMeters: carto?.height,
+              },
+            );
+            setSurfaceNotice('Photorealistic 3D tiles unavailable · showing Satellite + OSM 3D Buildings');
+            viewer.scene.requestRender();
+          });
         return;
       }
 
@@ -740,19 +818,21 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         }));
         viewer.imageryLayers.add(satImagery);
 
-        // High-resolution road and street network overlaid on satellite (no API key required)
+        // Road and street network overlaid cleanly without spawning unnecessary Z17-20 overlay fetches
         const transOverlay = new UrlTemplateImageryProvider({
           url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
-          maximumLevel: 20,
+          maximumLevel: 16,
         });
         const transLayer = viewer.imageryLayers.addImageryProvider(transOverlay);
+        transLayer.alpha = 0.78;
 
-        // World administrative boundaries and places (no API key required)
+        // World administrative boundaries and places
         const refOverlay = new UrlTemplateImageryProvider({
           url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-          maximumLevel: 20,
+          maximumLevel: 16,
         });
         const refLayer = viewer.imageryLayers.addImageryProvider(refOverlay);
+        refLayer.alpha = 0.85;
         referenceOverlayLayersRef.current = [transLayer, refLayer];
         if (cockpitAircraftRef.current) {
           transLayer.show = false;
@@ -902,8 +982,11 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     setWebglErrorMessage(null);
 
     viewer.resolutionScale = 1.0;
-    viewer.scene.globe.tileCacheSize = isMobile ? 160 : 320;
-    viewer.scene.globe.maximumScreenSpaceError = isMobile ? 2.5 : 2.0;
+    viewer.scene.globe.tileCacheSize = isMobile ? 256 : 512;
+    viewer.scene.globe.preloadAncestors = true;
+    viewer.scene.globe.loadingDescendantLimit = 32;
+    viewer.scene.globe.maximumScreenSpaceError = isMobile ? 2.2 : 1.9;
+    viewer.scene.pickTranslucentDepth = false;
 
     const triggerGraphicsFallback = (reason: string) => {
       if (!forceWebgl1Retry && webglCheck.hasWebgl1) {
@@ -973,6 +1056,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     terrainPromiseRef.current
       .then((terrainProvider) => {
         if (!viewer.isDestroyed()) {
+          terrainCitiesRef.current.worldTerrainProvider = terrainProvider;
           viewer.terrainProvider = terrainProvider;
           viewer.scene.requestRender();
         }
@@ -1048,54 +1132,86 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       console.warn('Cesium PostProcessStage rain init:', e);
     }
 
+    let viewportEmitTimer: ReturnType<typeof setTimeout> | null = null;
     const emitCameraBounds = () => {
       // Guard: do not compute or emit bounds if in Cockpit Mode or following navigation
       if (cockpitAircraftRef.current) return;
       if (isCameraLockedToNavRef.current) return;
+      if (viewportEmitTimer) clearTimeout(viewportEmitTimer);
+      viewportEmitTimer = setTimeout(() => {
+        if (viewer.isDestroyed() || cockpitAircraftRef.current || isCameraLockedToNavRef.current) return;
+        try {
+          const rectangle = viewer.camera.computeViewRectangle();
+          const camHeight = viewer.camera.positionCartographic.height;
+          const isZoomed = camHeight < 500_000;
+          if (rectangle) {
+            const west = CesiumMath.toDegrees(rectangle.west);
+            const south = CesiumMath.toDegrees(rectangle.south);
+            const east = CesiumMath.toDegrees(rectangle.east);
+            const north = CesiumMath.toDegrees(rectangle.north);
+            onViewportChange({
+              min_lon: Math.max(-180, Math.min(180, west)),
+              min_lat: Math.max(-85, Math.min(85, south)),
+              max_lon: Math.max(-180, Math.min(180, east)),
+              max_lat: Math.max(-85, Math.min(85, north)),
+            }, 1 + Math.log2(20_000_000 / Math.max(camHeight, 1)));
+          }
 
-      try {
-        const rectangle = viewer.camera.computeViewRectangle();
-        const camHeight = viewer.camera.positionCartographic.height;
-        const isZoomed = camHeight < 500_000;
-        if (rectangle) {
-          const west = CesiumMath.toDegrees(rectangle.west);
-          const south = CesiumMath.toDegrees(rectangle.south);
-          const east = CesiumMath.toDegrees(rectangle.east);
-          const north = CesiumMath.toDegrees(rectangle.north);
-          onViewportChange({
-            min_lon: Math.max(-180, Math.min(180, west)),
-            min_lat: Math.max(-85, Math.min(85, south)),
-            max_lon: Math.max(-180, Math.min(180, east)),
-            max_lat: Math.max(-85, Math.min(85, north)),
-          }, 1 + Math.log2(20_000_000 / Math.max(camHeight, 1)));
-        }
-
-        // Live Rainfall Detection when zoomed into region / city (< 500 km altitude)
-        const centerLon = CesiumMath.toDegrees(viewer.camera.positionCartographic.longitude);
-        const centerLat = CesiumMath.toDegrees(viewer.camera.positionCartographic.latitude);
-        const now = Date.now();
-        if (isZoomed && now - lastRainQueryTimeRef.current > 3500) {
-          lastRainQueryTimeRef.current = now;
-          fetchLiveRainfall(centerLat, centerLon)
-            .then((data) => {
-              onRainfallUpdateRef.current?.(data, isZoomed);
-              if (rainPostProcessRef.current) {
-                // If live precipitation > 0.1 mm/h, automatically activate falling rain particles
-                if (data.precipitation_mm_h > 0.1) {
-                  rainPostProcessRef.current.enabled = true;
+          // Live Rainfall Detection when zoomed into region / city (< 500 km altitude)
+          const centerLon = CesiumMath.toDegrees(viewer.camera.positionCartographic.longitude);
+          const centerLat = CesiumMath.toDegrees(viewer.camera.positionCartographic.latitude);
+          const fallbackPreset = getQualitySettings(
+            qualityProfileRef.current,
+            isMobileRef.current,
+            isSoftwareRendererRef.current,
+          );
+          if (camHeight < 4500 && osmBuildingsEnabledRef.current && fallbackPreset.enableOsmBuildings) {
+            void syncOsmBuildings(
+              viewer,
+              terrainCitiesRef.current,
+              true,
+              basemapModeRef.current,
+              {
+                isMobile: isMobileRef.current,
+                enableShadows: fallbackPreset.enableShadows,
+                isLowTier: fallbackPreset.profile === 'medium',
+                latDeg: centerLat,
+                lonDeg: centerLon,
+                cameraAltMeters: camHeight,
+                onCoverageNotice: (msg) => setSurfaceNotice(msg),
+              },
+            );
+          }
+          const now = Date.now();
+          if (isZoomed && now - lastRainQueryTimeRef.current > 3500) {
+            lastRainQueryTimeRef.current = now;
+            fetchLiveRainfall(centerLat, centerLon)
+              .then((data) => {
+                onRainfallUpdateRef.current?.(data, isZoomed);
+                if (rainPostProcessRef.current) {
+                  // If live precipitation > 0.1 mm/h, automatically activate falling rain particles
+                  if (data.precipitation_mm_h > 0.1) {
+                    rainPostProcessRef.current.enabled = true;
+                  }
                 }
-              }
-            })
-            .catch(() => {});
-        } else if (!isZoomed && rainPostProcessRef.current && !rainFxEnabled) {
-          rainPostProcessRef.current.enabled = false;
+              })
+              .catch(() => {});
+          } else if (!isZoomed && rainPostProcessRef.current && !rainFxEnabled) {
+            rainPostProcessRef.current.enabled = false;
+          }
+        } catch {
+          // computeViewRectangle may return undefined if camera looking away from horizon
         }
-      } catch {
-        // computeViewRectangle may return undefined if camera looking away from horizon
-      }
+      }, 220);
     };
 
     viewer.camera.moveEnd.addEventListener(emitCameraBounds);
+    const onTileLoadProgress = (queued: number) => {
+      if (!viewer.isDestroyed() && (queued === 0 || queued % 3 === 0)) {
+        viewer.scene.requestRender();
+      }
+    };
+    viewer.scene.globe.tileLoadProgressEvent.addEventListener(onTileLoadProgress);
     emitCameraBounds();
 
     // Persistent data source for 3D satellite orbital tracks (isolated from entities.removeAll)
@@ -1243,7 +1359,13 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       }
 
       // 4. Illustrative Prevailing Wind Model (Thin flowing streamlines without bright dots)
-      const updateWind = now - lastWindUpdateMs >= 50;
+      const camAltForWind = viewer.camera.positionCartographic?.height ?? 12_000_000;
+      const windLayerEnabled = layersRef.current.find((l) => l.id === 'wind-streamlines')?.enabled ?? true;
+      const showWindHere = windLayerEnabled && !cockpitAircraftRef.current && camAltForWind > 100_000;
+      if (windPolylinesRef.current && windPolylinesRef.current.show !== showWindHere) {
+        windPolylinesRef.current.show = showWindHere;
+      }
+      const updateWind = showWindHere && now - lastWindUpdateMs >= 50;
       const windDt = Math.min(0.2, (now - lastWindUpdateMs) / 1000);
       if (updateWind) lastWindUpdateMs = now;
       const windList = updateWind ? windParticlesRef.current : [];
@@ -1348,8 +1470,11 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           const moving = isInteracting || Date.now() - lastInteractionTime < 1200;
           const level = qualityControllerRef.current.sample(now, realFrameMs, moving);
           const activePreset = qualityControllerRef.current.apply(requestedPreset, level, moving);
-          if (Math.abs(viewer.resolutionScale - activePreset.resolutionScale) > 0.01) viewer.resolutionScale = activePreset.resolutionScale;
+          if (Math.abs(viewer.resolutionScale - activePreset.resolutionScale) > 0.02) viewer.resolutionScale = activePreset.resolutionScale;
           if (viewer.scene.msaaSamples !== activePreset.msaaSamples) viewer.scene.msaaSamples = activePreset.msaaSamples;
+          if (Math.abs(viewer.scene.globe.maximumScreenSpaceError - activePreset.maximumScreenSpaceError) > 0.05) {
+            viewer.scene.globe.maximumScreenSpaceError = activePreset.maximumScreenSpaceError;
+          }
           const inCockpit = Boolean(cockpitAircraftRef.current);
           const { regime, solarElevationDeg } = applyContinuousAtmosphere(
             viewer,
@@ -1361,6 +1486,11 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
             inCockpit,
           );
           applyTerrainShadows(viewer, activePreset.enableShadows, cameraAltMeters, inCockpit);
+          updateOsmBuildingsVisibilityForAltitude(
+            terrainCitiesRef.current,
+            cameraAltMeters,
+            Boolean(osmBuildingsEnabledRef.current && activePreset.enableOsmBuildings && basemapModeRef.current !== 'google-3d'),
+          );
 
           const cloudsOn = layersRef.current.find((l) => l.id === 'live-clouds')?.enabled ?? true;
           // Fade the observed IR overview off nearby terrain; retain it as the volume mask.
@@ -1417,9 +1547,10 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         billboard.show = aboveWgs84Horizon(transitCameraScaled, billboard.position);
       }
       const rotates = viewer.camera.positionCartographic.height > 3_000_000 && !isInteracting;
+      const windAnimating = Boolean(windPolylinesRef.current?.show && windParticlesRef.current.length);
       if (rotates || isInteracting || cockpitAircraftRef.current || isCameraLockedToNavRef.current ||
           aircraftKinematicsRef.current.length || satelliteKinematicsRef.current.length ||
-          windParticlesRef.current.length || cloudsListRef.current.length ||
+          windAnimating || cloudsListRef.current.length ||
           volumetricCloudsRef.current?.composite.enabled || rainPostProcessRef.current?.enabled) viewer.scene.requestRender();
     };
     viewer.scene.preUpdate.addEventListener(requestAnimationRender);
@@ -1455,6 +1586,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     }
 
     return () => {
+      if (viewportEmitTimer) clearTimeout(viewportEmitTimer);
       canvas.removeEventListener('webglcontextlost', onWebglContextLost);
       canvas.removeEventListener('pointerdown', markInteraction);
       canvas.removeEventListener('wheel', wheelInteraction);
@@ -1466,6 +1598,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           viewer.scene.preRender.removeEventListener(onPreRenderAnim);
           viewer.scene.preUpdate.removeEventListener(requestAnimationRender);
           viewer.camera.moveEnd.removeEventListener(emitCameraBounds);
+          viewer.scene.globe.tileLoadProgressEvent.removeEventListener(onTileLoadProgress);
         } catch {}
       }
       try {
@@ -1695,6 +1828,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         position: Cartesian3.fromDegrees(vehicle.longitude, vehicle.latitude, 0),
         image: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
         width: 24, height: 24, heightReference: HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: 0,
+        eyeOffset: new Cartesian3(0, 0, -14),
         id: { _worldosType: 'transit', _worldosData: vehicle },
       };
       let item = transitItemsRef.current.get(vehicle.id);
@@ -2742,9 +2876,16 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
 
     const preset = getQualitySettings(qualityProfile, isMobileRef.current, isSoftwareRendererRef.current);
     qualityControllerRef.current.reset();
-    if (isWebgl2Context(viewer) && volumetricCloudsRef.current?.textureScale !== Math.max(0.2, preset.cloudTextureScale)) {
+    const targetScale = preset.enableVolumetricClouds
+      ? Math.max(0.2, preset.cloudTextureScale)
+      : volumetricCloudsRef.current?.textureScale;
+    if (
+      isWebgl2Context(viewer) &&
+      preset.enableVolumetricClouds &&
+      (!volumetricCloudsRef.current || Math.abs((volumetricCloudsRef.current.textureScale ?? 0) - (targetScale ?? 0)) > 0.01)
+    ) {
       volumetricCloudsRef.current?.destroy();
-      volumetricCloudsRef.current = createVolumetricCloudStage(viewer, Math.max(0.2, preset.cloudTextureScale));
+      volumetricCloudsRef.current = createVolumetricCloudStage(viewer, targetScale);
       if (cloudMaskCanvasRef.current) volumetricCloudsRef.current?.setEumetsatMaskFromCanvas(cloudMaskCanvasRef.current);
     }
     viewer.resolutionScale = preset.resolutionScale;
@@ -2752,17 +2893,28 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     viewer.scene.msaaSamples = isWebgl2 ? preset.msaaSamples : 1;
     viewer.scene.globe.maximumScreenSpaceError = preset.maximumScreenSpaceError;
 
+    const camCarto = viewer.camera.positionCartographic;
     void syncOsmBuildings(
       viewer,
       terrainCitiesRef.current,
       Boolean(osmBuildingsEnabled && preset.enableOsmBuildings),
       basemapMode,
+      {
+        isMobile: isMobileRef.current,
+        enableShadows: preset.enableShadows,
+        isLowTier: preset.profile === 'medium',
+        latDeg: camCarto ? CesiumMath.toDegrees(camCarto.latitude) : undefined,
+        lonDeg: camCarto ? CesiumMath.toDegrees(camCarto.longitude) : undefined,
+        cameraAltMeters: camCarto?.height,
+        onCoverageNotice: (msg) => setSurfaceNotice(msg),
+      },
     );
     void syncTerrainAndBathymetry(
       viewer,
       terrainCitiesRef.current,
       Boolean(bathymetryEnabled || basemapMode === 'oceanic'),
       (msg) => setSurfaceNotice(msg),
+      terrainPromiseRef.current,
     );
     applyElevationContourMaterial(viewer, Boolean(contoursEnabled));
 

@@ -3,8 +3,10 @@
  */
 import {
   ArcGISTiledElevationTerrainProvider,
+  Cartesian2,
   Cesium3DTileset,
   Color,
+  ImageBasedLighting,
   Ion,
   Material,
   ShadowMode,
@@ -15,11 +17,19 @@ import {
   createWorldTerrainAsync,
 } from 'cesium';
 import { BasemapMode } from '../types/layers';
+import {
+  OsmFallbackState,
+  createOsmFallbackState,
+  destroyOsmFallbackBuildings,
+  hideOsmFallbackBuildings,
+  syncOsmFallbackBuildings,
+} from './osmFallbackBuildings';
 
 export interface TerrainCitiesState {
   osmBuildingsTileset: Cesium3DTileset | null;
   osmBuildingsLoading: boolean;
-  osmBuildingsFailed: boolean;
+  osmBuildingsFailedAt: number;
+  osmFallback: OsmFallbackState;
   bathymetryActive: boolean;
   bathymetryUnavailable: boolean;
   worldTerrainProvider: TerrainProvider | null;
@@ -30,7 +40,8 @@ export function createTerrainCitiesState(): TerrainCitiesState {
   return {
     osmBuildingsTileset: null,
     osmBuildingsLoading: false,
-    osmBuildingsFailed: false,
+    osmBuildingsFailedAt: 0,
+    osmFallback: createOsmFallbackState(),
     bathymetryActive: false,
     bathymetryUnavailable: false,
     worldTerrainProvider: null,
@@ -38,57 +49,127 @@ export function createTerrainCitiesState(): TerrainCitiesState {
   };
 }
 
+export function updateOsmBuildingsVisibilityForAltitude(
+  state: TerrainCitiesState,
+  cameraAltMeters: number,
+  enabled: boolean,
+): void {
+  if (!state.osmBuildingsTileset) return;
+  const shouldShow = enabled && cameraAltMeters <= 20_000;
+  if (state.osmBuildingsTileset.show !== shouldShow) {
+    state.osmBuildingsTileset.show = shouldShow;
+  }
+}
+
 export async function syncOsmBuildings(
   viewer: Viewer,
   state: TerrainCitiesState,
   shouldEnable: boolean,
   basemapMode: BasemapMode,
+  options?: {
+    isMobile?: boolean;
+    enableShadows?: boolean;
+    isLowTier?: boolean;
+    latDeg?: number;
+    lonDeg?: number;
+    cameraAltMeters?: number;
+    onCoverageNotice?: (notice: string | null) => void;
+  },
 ): Promise<void> {
   if (viewer.isDestroyed()) return;
-  const allowOsm = shouldEnable && String(basemapMode) !== 'google-3d' && Boolean(Ion.defaultAccessToken);
+  const allowOsm = shouldEnable && String(basemapMode) !== 'google-3d';
 
   if (!allowOsm) {
     if (state.osmBuildingsTileset) {
       state.osmBuildingsTileset.show = false;
-      viewer.scene.requestRender();
     }
-    return;
-  }
-
-  if (state.osmBuildingsTileset) {
-    state.osmBuildingsTileset.show = true;
+    hideOsmFallbackBuildings(viewer, state.osmFallback);
     viewer.scene.requestRender();
     return;
   }
 
-  if (state.osmBuildingsLoading || state.osmBuildingsFailed) {
-    return;
-  }
+  const isMobile = Boolean(options?.isMobile);
+  const enableShadows = Boolean(options?.enableShadows);
+  const targetSse = isMobile ? 20 : options?.isLowTier ? 18 : 14;
+  const altMeters = options?.cameraAltMeters ?? 5_000;
 
-  state.osmBuildingsLoading = true;
-  try {
-    const tileset = await createOsmBuildingsAsync({
-      enableShowOutline: false,
-    });
-    if (viewer.isDestroyed()) {
-      tileset.destroy();
+  // Prefer Cesium Ion OSM Buildings (`96188`) whenever a token is available.
+  if (Ion.defaultAccessToken) {
+    hideOsmFallbackBuildings(viewer, state.osmFallback);
+    if (state.osmBuildingsTileset) {
+      state.osmBuildingsTileset.show = altMeters <= 20_000;
+      state.osmBuildingsTileset.shadows = enableShadows ? ShadowMode.ENABLED : ShadowMode.DISABLED;
+      state.osmBuildingsTileset.maximumScreenSpaceError = targetSse;
+      viewer.scene.requestRender();
       return;
     }
-    tileset.shadows = ShadowMode.ENABLED;
-    tileset.maximumScreenSpaceError = 12;
-    tileset.cacheBytes = 96 * 1024 * 1024;
-    tileset.maximumCacheOverflowBytes = 32 * 1024 * 1024;
-    tileset.preloadWhenHidden = false;
-    tileset.cullRequestsWhileMoving = true;
-    viewer.scene.primitives.add(tileset);
-    state.osmBuildingsTileset = tileset;
-    tileset.show = String(basemapMode) !== 'google-3d';
-    viewer.scene.requestRender();
-  } catch (err) {
-    state.osmBuildingsFailed = true;
-    console.warn('Cesium OSM Buildings unavailable (check Ion asset access):', err);
-  } finally {
-    state.osmBuildingsLoading = false;
+
+    const now = Date.now();
+    if (state.osmBuildingsLoading || (state.osmBuildingsFailedAt && now - state.osmBuildingsFailedAt < 25_000)) {
+      return;
+    }
+
+    state.osmBuildingsLoading = true;
+    try {
+      const tileset = await createOsmBuildingsAsync({
+        enableShowOutline: false,
+        defaultColor: Color.fromCssColorString('#dce4ee').withAlpha(0.93),
+      });
+      if (viewer.isDestroyed()) {
+        tileset.destroy();
+        return;
+      }
+      const ibl = new ImageBasedLighting();
+      ibl.imageBasedLightingFactor = new Cartesian2(1.0, 0.75);
+      tileset.imageBasedLighting = ibl;
+      tileset.shadows = enableShadows ? ShadowMode.ENABLED : ShadowMode.DISABLED;
+      tileset.maximumScreenSpaceError = targetSse;
+      tileset.dynamicScreenSpaceError = true;
+      tileset.dynamicScreenSpaceErrorDensity = 0.00278;
+      tileset.dynamicScreenSpaceErrorFactor = 16.0;
+      tileset.dynamicScreenSpaceErrorHeightFalloff = 0.25;
+      tileset.foveatedScreenSpaceError = true;
+      tileset.foveatedConeSize = 0.2;
+      tileset.progressiveResolutionHeightFraction = 0.5;
+      tileset.skipLevelOfDetail = true;
+      tileset.baseScreenSpaceError = 512;
+      tileset.skipScreenSpaceErrorFactor = 8;
+      tileset.skipLevels = 1;
+      tileset.cacheBytes = isMobile ? 80 * 1024 * 1024 : 128 * 1024 * 1024;
+      tileset.maximumCacheOverflowBytes = isMobile ? 24 * 1024 * 1024 : 32 * 1024 * 1024;
+      tileset.preloadWhenHidden = false;
+      tileset.loadSiblings = false;
+      tileset.cullRequestsWhileMoving = true;
+      tileset.cullRequestsWhileMovingMultiplier = 60;
+      viewer.scene.primitives.add(tileset);
+      state.osmBuildingsTileset = tileset;
+      state.osmBuildingsFailedAt = 0;
+      tileset.show = String(basemapMode) !== 'google-3d' && altMeters <= 20_000;
+      options?.onCoverageNotice?.('3D Buildings active · Cesium OSM Buildings (observed footprints)');
+      viewer.scene.requestRender();
+      return;
+    } catch (err) {
+      state.osmBuildingsFailedAt = Date.now();
+      console.warn('Cesium OSM Buildings unavailable, falling back to local OSM footprints:', (err as any)?.message || err);
+    } finally {
+      state.osmBuildingsLoading = false;
+    }
+  }
+
+  // Fallback when Ion token is missing or asset 96188 failed: bounded Overpass 3D footprints.
+  if (
+    typeof options?.latDeg === 'number' &&
+    typeof options?.lonDeg === 'number' &&
+    typeof options?.cameraAltMeters === 'number'
+  ) {
+    await syncOsmFallbackBuildings(
+      viewer,
+      state.osmFallback,
+      options.latDeg,
+      options.lonDeg,
+      options.cameraAltMeters,
+      options.onCoverageNotice,
+    );
   }
 }
 
@@ -97,6 +178,7 @@ export async function syncTerrainAndBathymetry(
   state: TerrainCitiesState,
   useBathymetry: boolean,
   onNotice?: (notice: string | null) => void,
+  existingWorldTerrainPromise?: Promise<TerrainProvider> | null,
 ): Promise<void> {
   if (viewer.isDestroyed()) return;
   if (useBathymetry && !state.bathymetryUnavailable && Ion.defaultAccessToken) {
@@ -122,11 +204,19 @@ export async function syncTerrainAndBathymetry(
     }
   }
 
-  if (state.bathymetryActive || !state.worldTerrainProvider) {
+  if (state.bathymetryActive || (!state.worldTerrainProvider && viewer.terrainProvider)) {
     if (state.worldTerrainProvider) {
-      viewer.terrainProvider = state.worldTerrainProvider;
+      if (viewer.terrainProvider !== state.worldTerrainProvider) {
+        viewer.terrainProvider = state.worldTerrainProvider;
+        viewer.scene.requestRender();
+      }
       state.bathymetryActive = false;
-      viewer.scene.requestRender();
+      return;
+    }
+    const currentName = viewer.terrainProvider?.constructor?.name || '';
+    if (Ion.defaultAccessToken && /CesiumTerrainProvider/i.test(currentName)) {
+      state.worldTerrainProvider = viewer.terrainProvider;
+      state.bathymetryActive = false;
       return;
     }
     const loadEsri = () =>
@@ -134,8 +224,10 @@ export async function syncTerrainAndBathymetry(
         'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer',
       );
     try {
-      const tp = Ion.defaultAccessToken
-        ? await createWorldTerrainAsync({ requestVertexNormals: true }).catch(loadEsri)
+      const tp = existingWorldTerrainPromise
+        ? await existingWorldTerrainPromise
+        : Ion.defaultAccessToken
+        ? await createWorldTerrainAsync().catch(loadEsri)
         : await loadEsri();
       if (viewer.isDestroyed()) return;
       state.worldTerrainProvider = tp;
@@ -189,6 +281,7 @@ export function applyElevationContourMaterial(
 }
 
 export function destroyTerrainCitiesState(viewer: Viewer, state: TerrainCitiesState): void {
+  destroyOsmFallbackBuildings(viewer, state.osmFallback);
   if (!viewer.isDestroyed() && state.osmBuildingsTileset) {
     try {
       viewer.scene.primitives.remove(state.osmBuildingsTileset);

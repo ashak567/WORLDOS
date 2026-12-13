@@ -32,6 +32,7 @@ uniform float u_cloudScale;
 uniform float u_windOffset;
 uniform float u_time;
 uniform float u_altitudeFade;
+uniform float u_cameraAlt;
 uniform int u_stepCount;
 uniform int u_lightSteps;
 uniform vec3 u_cameraPosition;
@@ -73,6 +74,12 @@ float cloudFbm(vec3 p, float evo) {
   float b = valueNoise(p * 2.07 + vec3(13.1, 7.7, 19.3) + vec3(-0.14, 0.11, 0.09) * evo);
   float c = valueNoise(p * 4.19 + vec3(3.8, 29.2, 11.7) + vec3(0.21, 0.16, -0.19) * evo);
   return a * 0.56 + b * 0.30 + c * 0.14;
+}
+
+float cloudFbmShadow(vec3 p, float evo) {
+  float a = valueNoise(p + vec3(0.08, -0.05, 0.07) * evo);
+  float b = valueNoise(p * 2.07 + vec3(13.1, 7.7, 19.3) + vec3(-0.14, 0.11, 0.09) * evo);
+  return a * 0.65 + b * 0.35;
 }
 
 float approxAltitude(vec3 worldPos) {
@@ -121,6 +128,22 @@ float sampleCloudDensity(vec3 worldPos) {
   float detailErode = valueNoise(domain * 5.6 + 29.0);
   body = clamp(body - (1.0 - detailErode) * 0.18 * (1.0 - body), 0.0, 1.0);
   return body * vertEnv * u_density;
+}
+
+float sampleLightDensity(vec3 worldPos) {
+  float hNorm = (approxAltitude(worldPos) - u_baseAltitude) / u_thickness;
+  if (hNorm <= 0.05 || hNorm >= 0.96) return 0.0;
+  vec3 scaledNormal = normalize(worldPos * u_invEarthRadii);
+  vec3 east = vec3(-scaledNormal.y, scaledNormal.x, 0.0);
+  float eLen = length(east);
+  east = eLen > 0.0001 ? east / eLen : vec3(0.0, 1.0, 0.0);
+  vec3 north = normalize(cross(scaledNormal, east));
+  vec3 windDir = normalize(east * 0.85 + north * 0.52);
+  float evo = u_time * 0.035;
+  vec3 domain = scaledNormal * u_cloudScale + windDir * u_windOffset;
+  float rawNoise = cloudFbmShadow(domain + scaledNormal * (hNorm * 3.4), evo);
+  float vertEnv = smoothstep(0.05, 0.22, hNorm) * (1.0 - smoothstep(0.65, 0.96, hNorm));
+  return smoothstep(0.42, 0.72, rawNoise) * vertEnv * u_density;
 }
 
 vec2 intersectEllipsoid(vec3 ro, vec3 rd, vec3 invR) {
@@ -202,27 +225,28 @@ void main() {
     return;
   }
 
-  float maxMarchDist = 110000.0;
+  float maxMarchDist = mix(46000.0, 96000.0, smoothstep(800.0, 40000.0, u_cameraAlt));
   float segLen = min(t1 - t0, maxMarchDist);
-  // Grazing rays cross tens of kilometres of cloud. Keep their integration stable
-  // even when a low quality preset uses fewer samples for short vertical rays.
-  int rayStepCount = min(48, max(u_stepCount, int(ceil(segLen / 2400.0))));
+  if (segLen <= 10.0) {
+    out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  int rayStepCount = clamp(u_stepCount, 4, 32);
   float fSteps = float(rayStepCount);
-  // Stable midpoint integration avoids screen-space salt-and-pepper noise without a temporal accumulator.
   vec3 sunDir = normalize(czm_sunDirectionWC);
 
   float cosVL = dot(-rayDir, sunDir);
-  float silver = clamp(henyeyGreenstein(cosVL, 0.56) * 3.4, 0.0, 0.72);
+  float silver = clamp(henyeyGreenstein(cosVL, 0.56) * 3.0, 0.0, 0.65);
 
   float transmittance = 1.0;
   vec3 radiance = vec3(0.0);
 
-  for (int i = 0; i < 48; i++) {
-    if (i >= rayStepCount || transmittance < 0.03) break;
+  for (int i = 0; i < 32; i++) {
+    if (i >= rayStepCount || transmittance < 0.04) break;
     float r0 = float(i) / fSteps;
     float r1 = (float(i) + 1.0) / fSteps;
-    float w0 = (exp2(r0 * 2.6) - 1.0) / 5.0628;
-    float w1 = (exp2(r1 * 2.6) - 1.0) / 5.0628;
+    float w0 = (exp2(r0 * 2.4) - 1.0) / 4.278;
+    float w1 = (exp2(r1 * 2.4) - 1.0) / 4.278;
     float stepLen = segLen * (w1 - w0);
     float distAlong = t0 + segLen * mix(w0, w1, 0.5);
     vec3 pos = u_cameraPosition + rayDir * distAlong;
@@ -230,34 +254,37 @@ void main() {
     if (dens > 0.002) {
       float optDepth = 0.0;
       float lSteps = float(max(u_lightSteps, 1));
-      float lLen = min(u_thickness * 1.4, 8000.0) / lSteps;
-      for (int li = 0; li < 6; li++) {
+      float lLen = min(u_thickness * 1.25, 7000.0) / lSteps;
+      for (int li = 0; li < 4; li++) {
         if (li >= u_lightSteps) break;
-        if (optDepth > 4.0) break;
+        if (optDepth > 3.5) break;
         vec3 lp = pos + sunDir * ((float(li) + 0.5) * lLen);
-        optDepth += sampleCloudDensity(lp) * lLen * 0.00038;
+        optDepth += sampleLightDensity(lp) * lLen * 0.00042;
       }
-      float sunTrans = exp(-optDepth * 1.15);
+      float sunTrans = exp(-optDepth * 1.12);
       float altNorm = clamp((approxAltitude(pos) - u_baseAltitude) / u_thickness, 0.0, 1.0);
       vec3 surfN = normalize(pos * u_invEarthRadii);
       float dayDot = dot(surfN, sunDir);
-      float dayVis = smoothstep(-0.08, 0.14, dayDot);
-      float sunsetTint = smoothstep(-0.05, 0.06, dayDot) * (1.0 - smoothstep(0.06, 0.25, dayDot));
+      float dayVis = smoothstep(-0.10, 0.14, dayDot);
+      float sunsetTint = smoothstep(-0.06, 0.06, dayDot) * (1.0 - smoothstep(0.06, 0.24, dayDot));
 
-      vec3 sunCol = mix(vec3(1.0, 0.97, 0.92), vec3(1.08, 0.68, 0.40), sunsetTint) * dayVis;
-      vec3 skyAmb = mix(vec3(0.10, 0.14, 0.22), vec3(0.46, 0.62, 0.82), dayVis) * mix(0.38, 0.62, altNorm);
-      vec3 lighting = skyAmb + sunCol * (sunTrans * (0.64 + silver));
+      vec3 sunCol = mix(vec3(0.98, 0.96, 0.92), vec3(1.04, 0.68, 0.42), sunsetTint) * dayVis;
+      vec3 skyAmb = mix(vec3(0.14, 0.18, 0.28), vec3(0.48, 0.64, 0.84), dayVis) * mix(0.42, 0.66, altNorm);
+      vec3 lighting = skyAmb + sunCol * (sunTrans * (0.60 + silver));
 
-      float extStep = dens * stepLen * 0.00058 * u_altitudeFade;
+      // Gently melt far horizon clouds into atmospheric haze to avoid abrupt cutoff lines.
+      float distFade = 1.0 - smoothstep(maxMarchDist * 0.55, maxMarchDist, distAlong);
+      float extStep = dens * stepLen * 0.00054 * u_altitudeFade * distFade;
       float alpha = 1.0 - exp(-extStep);
       radiance += transmittance * alpha * lighting;
       transmittance *= 1.0 - alpha;
     }
   }
 
-  float effectiveTrans = mix(1.0, transmittance, u_altitudeFade);
+  float effectiveTrans = clamp(mix(1.0, transmittance, u_altitudeFade), 0.0, 1.0);
+  vec3 softRadiance = (radiance * u_altitudeFade) / (1.0 + radiance * 0.25);
   // Cloud radiance and transmittance only. Composite over full-resolution Earth later.
-  out_FragColor = vec4(radiance * u_altitudeFade, effectiveTrans);
+  out_FragColor = vec4(softRadiance, effectiveTrans);
 }
 `;
 
@@ -268,22 +295,25 @@ uniform sampler2D cloudTexture;
 in vec2 v_textureCoordinates;
 void main() {
   vec4 scene = texture(colorTexture, v_textureCoordinates);
-  // Four depth-weighted taps keep terrain silhouettes crisp when upscaling clouds.
+  // Smooth depth-aware bilinear composite so mountains & city horizons stay crisp without stair-steps.
   vec2 size = vec2(textureSize(cloudTexture, 0));
   vec2 grid = v_textureCoordinates * size - 0.5;
   vec2 base = floor(grid), f = fract(grid);
   float centerDepth = texture(depthTexture, v_textureCoordinates).r;
-  vec4 cloud = vec4(0.0); float total = 0.0;
+  vec4 cloud = vec4(0.0);
+  float total = 0.0;
   for (int y = 0; y < 2; y++) {
     for (int x = 0; x < 2; x++) {
-      vec2 uv = (base + vec2(float(x), float(y)) + 0.5) / size;
+      vec2 uv = clamp((base + vec2(float(x), float(y)) + 0.5) / size, vec2(0.001), vec2(0.999));
       float d = texture(depthTexture, uv).r;
-      float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
-      w *= exp(-abs(d-centerDepth) * 8000.0);
-      cloud += texture(cloudTexture, uv) * w; total += w;
+      float bW = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+      float edgeW = exp(-abs(d - centerDepth) * 140.0);
+      float w = max(bW * mix(0.18, 1.0, edgeW), bW * 0.08 + 1.0e-4);
+      cloud += texture(cloudTexture, uv) * w;
+      total += w;
     }
   }
-  cloud = total > 0.00001 ? cloud / total : texelFetch(cloudTexture, clamp(ivec2(v_textureCoordinates * size), ivec2(0), ivec2(size)-1), 0);
+  cloud /= max(total, 1.0e-4);
   out_FragColor = vec4(cloud.rgb + scene.rgb * cloud.a, scene.a);
 }
 `;
@@ -348,8 +378,9 @@ export function createVolumetricCloudStage(
     );
 
     let activeFade = 0;
-    let stepCount = 24;
-    let lightSteps = 4;
+    let cameraAlt = 12_000_000;
+    let stepCount = 18;
+    let lightSteps = 2;
     let coverage = 0.48;
     let windOffset = 0;
     const startMs = performance.now();
@@ -357,7 +388,7 @@ export function createVolumetricCloudStage(
     const stage = new PostProcessStage({
       name: 'worldos_cloud_volume',
       fragmentShader: CLOUD_VOLUME_FRAGMENT,
-      textureScale: Math.max(0.2, Math.min(1.0, Number.isFinite(textureScale) ? textureScale : 0.4)),
+      textureScale: Math.max(0.2, Math.min(1.0, Number.isFinite(textureScale) ? textureScale : 0.35)),
       sampleMode: PostProcessStageSampleMode.LINEAR,
       uniforms: {
         u_eumetsatMask: buildFallbackMaskDataUrl(),
@@ -373,6 +404,7 @@ export function createVolumetricCloudStage(
         u_windOffset: () => windOffset,
         u_time: () => (performance.now() - startMs) * 0.001,
         u_altitudeFade: () => activeFade,
+        u_cameraAlt: () => cameraAlt,
         u_stepCount: () => stepCount,
         u_lightSteps: () => lightSteps,
         u_cameraPosition: () => viewer.camera.positionWC,
@@ -410,8 +442,9 @@ export function createVolumetricCloudStage(
             ? 1
             : 1 - (params.cameraAltMeters - 120_000) / 360_000;
         activeFade = fade;
-        stepCount = Math.max(0, Math.min(48, Math.round(params.viewSteps)));
-        lightSteps = Math.max(0, Math.min(6, Math.round(params.lightSteps)));
+        cameraAlt = params.cameraAltMeters;
+        stepCount = Math.max(0, Math.min(32, Math.round(params.viewSteps)));
+        lightSteps = Math.max(0, Math.min(4, Math.round(params.lightSteps)));
         if (typeof params.coverage === 'number') coverage = params.coverage;
         if (typeof params.windOffset === 'number') windOffset = params.windOffset;
         composite.enabled = fade > 0.005;

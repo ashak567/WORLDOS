@@ -51,6 +51,7 @@ try {
   const preset = { profile: 'high', resolutionScale: 1, msaaSamples: 2, maximumScreenSpaceError: 1.5, enableVolumetricClouds: true, cloudViewSteps: 24, cloudLightSteps: 3 };
   const adapted = controller.apply(preset, 2, false);
   assert.equal(adapted.profile, 'high', 'automatic adaptation must retain user preference');
+  assert.equal(adapted.resolutionScale, preset.resolutionScale, 'resolutionScale remains stable to prevent mid-motion FBO reallocation stalls');
   assert.equal(preset.cloudViewSteps, 24, 'controller must not mutate a preset');
   assert.ok(adapted.cloudViewSteps < 24 && adapted.cloudViewSteps >= 8);
   console.log('Performance regressions passed: WGS84 horizon occlusion, persistent selection, isolated categories, deletion, viewport retention, late observations, quality hysteresis.');
