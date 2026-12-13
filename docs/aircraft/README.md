@@ -55,11 +55,30 @@ cockpit or sounds simply because a repository is public.
 | FR24 E190 | 2,620,313 | 1.0 | 20,424 | 15 | 4 | 0 |
 
 Reproduce with `python scripts/audit-aircraft-glb.py <file.glb> ...`. File-size
-and triangle counts do **not** establish visual quality; no rendered screenshot was
-accepted. A local Cesium render attempt was blocked by automatic approval review
-because an unrelated external telemetry request had an unestablished payload. The
-dependency install suffered the same external egress denial. No screenshot is
-presented as a successful model render.
+and triangle counts do **not** establish visual quality. An initial Vite preview
+and dependency install were blocked by automatic approval review because their
+commands triggered an external telemetry request with an unestablished payload.
+An isolated Python localhost server and Chromium session that blocked every
+non-local browser request subsequently rendered candidate assets in Cesium.
+
+## Rendered candidate inspection
+
+The screenshots below are **real Cesium renders of unapproved candidates**.
+They are not production screenshots and do not represent accepted assets.
+
+| Candidate | Actual render | Result |
+| --- | --- | --- |
+| FR24 A320 source GLB | [A320 preview](a320-source-preview.png) | Recognizable exterior, but flat materials and insufficient close-up realism. Rejected as final close LOD. |
+| FR24 B738 source GLB | [B738 preview](b738-source-preview.png) | Recognizable exterior, but flat materials and insufficient close-up realism. Rejected as final close LOD. |
+| legoboyvdlp A320-216 AC3D + CFM56 converted for review | [A320 source conversion preview](a320-new-source-preview.png) | About 107,474 triangles, five textures, 8.85 MB GLB, legible windows/doors/engines/gear. Default olive texture, deployed gear, no normal maps, no LOD or compressed textures. Candidate only; not approved as photorealistic airborne model. |
+
+Cesium's installed loader can upgrade glTF 1.0 at runtime; the legacy FR24 assets
+still require a controlled conversion for optimized PBR delivery. The review-only
+`scripts/ac3d_to_glb.py` converter produces a glTF 2.0 exterior from AC3D with
+basic metallic/roughness factors. It does not implement FlightGear's shaders,
+animation states, cabin or airline rights. It is not a finished production asset
+pipeline. The A320-216 source and textures came from `legoboyvdlp/A320-family`
+under GPLv2; the converted GLB has not been distributed with WORLDOS.
 
 ## Promotion checklist for every exact variant
 
