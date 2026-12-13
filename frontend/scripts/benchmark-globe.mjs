@@ -24,7 +24,7 @@ if(!result.found){await browser.close();process.exit(1);}
 const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');await cdp.send('HeapProfiler.enable');
 await cdp.send('Profiler.enable');await cdp.send('Profiler.start');
 const hardware=await browser.newBrowserCDPSession();const gpu=await hardware.send('SystemInfo.getInfo');
-const report={url:page.url(),at:new Date().toISOString(),gpu:gpu.gpu,scenes:[],errors};
+const report={url:page.url().split('?')[0],at:new Date().toISOString(),gpu:gpu.gpu,scenes:[],errors};
 for(const quality of ['high','medium','low']){
   // Use the exact user profile callback from the current App fiber.
   await page.evaluate(q=>{const k=Object.keys(document.getElementById('root')).find(k=>k.startsWith('__reactContainer'));let root=document.getElementById('root')[k].stateNode.current;let queue=[root];while(queue.length){const f=queue.pop();if(f.memoizedProps?.onChangeQualityProfile){f.memoizedProps.onChangeQualityProfile(q);return;}if(f.child)queue.push(f.child);if(f.sibling)queue.push(f.sibling);}throw Error('quality callback missing');},quality);

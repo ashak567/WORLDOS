@@ -78,3 +78,25 @@ in that tab only. No credentials or new source data are added by this work.
 Local production build, TypeScript and performance regression checks pass.
 Production deployment and the final runtime matrix are recorded below after
 preview verification. No RTX FPS claim is made.
+
+## Screenshot rendering defects
+
+The production transit collection used `disableDepthTestDistance: Infinity`.
+Runtime inspection at 75.84965 E, 16.92698 N, 616 m showed Malaysian bus
+coordinates being projected over Karnataka through Earth. Transit now clamps
+to terrain, enables depth testing, and applies a WGS84 scaled-space horizon test
+independent of terrain depth availability. Regression checks cover nearby,
+distant and antipodal positions. Local runtime: 309 loaded transit records,
+0 shown above the Karnataka horizon; Finland and Malaysia retain their own
+near-side markers. This count is a snapshot, not a claim of fresh observations.
+
+The satellite basemap used a generic tile URL without missing-tile detection.
+It now uses Cesium's ArcGIS provider with the service metadata and discard
+policy so unavailable child imagery can fall back to available ancestors.
+Observed IR overview imagery fades off near ground instead of being painted
+across nearby land. The volumetric pass also clips analytically against Earth
+when terrain depth is absent. Low-angle visual verification remains in progress.
+
+The first Vercel source preview is dpl_BTmMiEJmGQgf4aKbJZLuthMHgmBi.
+GitHub writes return HTTP 403 for this integration; the user will have
+Antigravity push the local perf/cesium-laptop-optimization branch.

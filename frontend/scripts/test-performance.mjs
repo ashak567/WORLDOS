@@ -8,8 +8,16 @@ import { pathToFileURL } from 'node:url';
 const dir = await mkdtemp(path.join(tmpdir(), 'worldos-perf-test-'));
 try {
   const output = path.join(dir, 'helpers.mjs');
-  await build({ stdin: { contents: `export { EntityLayers } from './src/cesium/entityLayers'; export { PerformanceQualityController } from './src/cesium/performanceQuality'; export { mergeSnapshots } from './src/useAdaptivePolling';`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', outfile: output });
-  const { EntityLayers, PerformanceQualityController, mergeSnapshots } = await import(pathToFileURL(output));
+  await build({ stdin: { contents: `export { aboveWgs84Horizon } from './src/cesium/horizonVisibility'; export { Cartesian3, Ellipsoid } from 'cesium'; export { EntityLayers } from './src/cesium/entityLayers'; export { PerformanceQualityController } from './src/cesium/performanceQuality'; export { mergeSnapshots } from './src/useAdaptivePolling';`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', outfile: output });
+  const { aboveWgs84Horizon, Cartesian3, Ellipsoid, EntityLayers, PerformanceQualityController, mergeSnapshots } = await import(pathToFileURL(output));
+  const camera = Cartesian3.fromDegrees(75.84965, 16.92698, 616);
+  const scaledCamera = Ellipsoid.WGS84.transformPositionToScaledSpace(camera);
+  assert.ok(aboveWgs84Horizon(scaledCamera, Cartesian3.fromDegrees(75.84965, 16.92698, 0)), 'local ground remains visible');
+  assert.ok(!aboveWgs84Horizon(scaledCamera, Cartesian3.fromDegrees(100.27, 5.37, 0)), 'Malaysian buses cannot show over Karnataka');
+  assert.ok(!aboveWgs84Horizon(scaledCamera, Cartesian3.fromDegrees(24.94, 60.17, 0)), 'Finnish trains cannot show over Karnataka');
+  const orbit = Ellipsoid.WGS84.transformPositionToScaledSpace(Cartesian3.fromDegrees(24.94, 60.17, 18000000));
+  assert.ok(aboveWgs84Horizon(orbit, Cartesian3.fromDegrees(24.94, 60.17, 0)), 'near-side transit remains visible from orbit');
+  assert.ok(!aboveWgs84Horizon(orbit, Cartesian3.fromDegrees(-155.06, -60.17, 0)), 'far-side transit remains hidden from orbit');
   const sources = [];
   const viewer = { dataSources: { add: source => sources.push(source) }, scene: { requestRender() {} } };
   const layers = new EntityLayers();
@@ -45,5 +53,5 @@ try {
   assert.equal(adapted.profile, 'high', 'automatic adaptation must retain user preference');
   assert.equal(preset.cloudViewSteps, 24, 'controller must not mutate a preset');
   assert.ok(adapted.cloudViewSteps < 24 && adapted.cloudViewSteps >= 8);
-  console.log('Performance regressions passed: persistent selection, isolated categories, deletion, viewport retention, late observations, quality hysteresis.');
+  console.log('Performance regressions passed: WGS84 horizon occlusion, persistent selection, isolated categories, deletion, viewport retention, late observations, quality hysteresis.');
 } finally { await rm(dir, { recursive: true, force: true }); }

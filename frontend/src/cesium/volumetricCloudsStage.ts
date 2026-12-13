@@ -193,6 +193,9 @@ void main() {
     return;
   }
   t1 = min(t1, sceneDist);
+  // Missing terrain depth must not expose the far-side cloud shell through Earth.
+  vec2 earthHit = intersectEllipsoid(u_cameraPosition, rayDir, u_invEarthRadii);
+  if (earthHit.x > 0.0 && earthHit.y >= earthHit.x) t1 = min(t1, earthHit.x);
   if (t1 <= t0) {
     out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;

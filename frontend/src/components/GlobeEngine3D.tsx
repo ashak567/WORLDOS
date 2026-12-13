@@ -2,6 +2,7 @@ import { loadCloudImage } from '../utils/cloudFrames';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArcGISTiledElevationTerrainProvider,
+  ArcGisMapServerImageryProvider,
   Cartesian2,
   Cartesian3,
   Billboard,
@@ -109,6 +110,7 @@ import {
   getQualitySettings,
 } from '../cesium/atmosphereEngine';
 import { EntityLayers } from '../cesium/entityLayers';
+import { aboveWgs84Horizon } from '../cesium/horizonVisibility';
 import { PerformanceQualityController } from '../cesium/performanceQuality';
 import { VolumetricCloudController, createVolumetricCloudStage } from '../cesium/volumetricCloudsStage';
 import {
@@ -729,12 +731,14 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
 
       viewer.scene.globe.show = true;
       if (mode === 'satellite-hybrid') {
-        const satImagery = new UrlTemplateImageryProvider({
-          url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-          maximumLevel: 20,
+        // ArcGIS metadata/discard policy rejects the service's opaque "no data"
+        // tiles, allowing Cesium to retain available ancestor imagery at high zoom.
+        const satImagery = ImageryLayer.fromProviderAsync(ArcGisMapServerImageryProvider.fromUrl(
+          'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer', {
+          enablePickFeatures: false,
           credit: 'Esri, Maxar, Earthstar Geographics',
-        });
-        viewer.imageryLayers.addImageryProvider(satImagery);
+        }));
+        viewer.imageryLayers.add(satImagery);
 
         // High-resolution road and street network overlaid on satellite (no API key required)
         const transOverlay = new UrlTemplateImageryProvider({
@@ -1359,6 +1363,12 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           applyTerrainShadows(viewer, activePreset.enableShadows, cameraAltMeters, inCockpit);
 
           const cloudsOn = layersRef.current.find((l) => l.id === 'live-clouds')?.enabled ?? true;
+          // Fade the observed IR overview off nearby terrain; retain it as the volume mask.
+          if (cloudImageryLayerRef.current) {
+            const overviewAlpha = Math.max(0, Math.min(1, (cameraAltMeters - 120_000) / 360_000));
+            cloudImageryLayerRef.current.alpha = 0.78 * overviewAlpha;
+            cloudImageryLayerRef.current.show = cloudsOn && overviewAlpha > 0.005;
+          }
           volumetricCloudsRef.current?.update({
             enabled: activePreset.enableVolumetricClouds && cloudsOn,
             cameraAltMeters,
@@ -1400,7 +1410,12 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     viewer.scene.preRender.addEventListener(onPreRenderAnim);
     // Explicit rendering rests only when every animation is idle. Auto-rotation,
     // flight/navigation, wind, rain and the animated cloud volume still request frames.
+    const transitCameraScaled = new Cartesian3();
     const requestAnimationRender = () => {
+      Ellipsoid.WGS84.transformPositionToScaledSpace(viewer.camera.positionWC, transitCameraScaled);
+      for (const billboard of transitItemsRef.current.values()) {
+        billboard.show = aboveWgs84Horizon(transitCameraScaled, billboard.position);
+      }
       const rotates = viewer.camera.positionCartographic.height > 3_000_000 && !isInteracting;
       if (rotates || isInteracting || cockpitAircraftRef.current || isCameraLockedToNavRef.current ||
           aircraftKinematicsRef.current.length || satelliteKinematicsRef.current.length ||
@@ -1666,7 +1681,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     if (!viewer || viewer.isDestroyed()) return;
     const trainOn = layers.find((layer) => layer.id === 'live-trains')?.enabled;
     const busOn = layers.find((layer) => layer.id === 'live-buses')?.enabled;
-    const collection = transitBillboardsRef.current ?? viewer.scene.primitives.add(new BillboardCollection());
+    const collection = transitBillboardsRef.current ?? viewer.scene.primitives.add(new BillboardCollection({ scene: viewer.scene }));
     transitBillboardsRef.current = collection;
     collection.show = !cockpitAircraftRef.current;
     const seen = new Set<string>();
@@ -1677,9 +1692,9 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="18" rx="4" fill="#0f172a" stroke="${color}" stroke-width="2"/><path d="M7 6h10v6H7z" fill="${color}"/><g stroke="${color}" stroke-width="2">${wheels}</g><circle cx="8" cy="16" r="1" fill="${color}"/><circle cx="16" cy="16" r="1" fill="${color}"/></svg>`;
       seen.add(vehicle.id);
       const options = {
-        position: Cartesian3.fromDegrees(vehicle.longitude, vehicle.latitude, 20),
+        position: Cartesian3.fromDegrees(vehicle.longitude, vehicle.latitude, 0),
         image: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-        width: 24, height: 24, disableDepthTestDistance: Number.POSITIVE_INFINITY,
+        width: 24, height: 24, heightReference: HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: 0,
         id: { _worldosType: 'transit', _worldosData: vehicle },
       };
       let item = transitItemsRef.current.get(vehicle.id);
