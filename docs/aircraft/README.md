@@ -71,15 +71,27 @@ They are not production screenshots and do not represent accepted assets.
 | FR24 A320 source GLB | [A320 preview](a320-source-preview.png) | Recognizable exterior, but flat materials and insufficient close-up realism. Rejected as final close LOD. |
 | FR24 B738 source GLB | [B738 preview](b738-source-preview.png) | Recognizable exterior, but flat materials and insufficient close-up realism. Rejected as final close LOD. |
 | legoboyvdlp A320-216 AC3D + CFM56 converted for review | [A320 source conversion preview](a320-new-source-preview.png) | About 107,474 triangles, five textures, 8.85 MB GLB, legible windows/doors/engines/gear. Default olive texture, deployed gear, no normal maps, no LOD or compressed textures. Candidate only; not approved as photorealistic airborne model. |
+| Same source with 2,048-pixel JPEG color atlases, 16-bit mesh indices and one alternative wingtip omitted | [Optimized candidate](a320-2048-rear-preview.png) | 103,852 triangles, 6.53 MB GLB. Still too large and visually unfinished for budget devices. This is a byte-size experiment, not a measured runtime improvement. |
+| Source-compatible American Airlines A320 livery from the same FlightGear repository, reviewed only | [Rear](a320-aal-rear-preview.png), [nose](a320-aal-nose-preview.png), [top](a320-aal-top-preview.png) | Textures and geometry now align after fixing the handedness of the AC3D-to-Cesium coordinate conversion. 103,906 triangles, 7.35 MB GLB, five atlases. Gear is extended because FlightGear's simulator animation has not been baked. The paint is branded and the simulator's XML calls this an **A320-214** while the mesh filename says **A320-216**. Do not serve as a verified aircraft or ship this airline paint without rights review. |
 
 Cesium's installed loader can upgrade glTF 1.0 at runtime; the legacy FR24 assets
 still require a controlled conversion for optimized PBR delivery. The review-only
 `scripts/ac3d_to_glb.py` converter produces a glTF 2.0 exterior from AC3D with
-basic metallic/roughness factors. It does not implement FlightGear's shaders,
+basic metallic/roughness factors. Its source coordinate conversion must preserve
+handedness (`-span`, `-longitudinal`, `up`); an earlier mirror caused reversed
+lettering even though the model shape looked plausible. Optional texture-size,
+quality, source-compatible atlas override and object exclusion flags support
+repeatable visual experiments. These use baseline JPEG/PNG color atlases; they do
+**not** implement KTX2 compression, measured GPU LODs or normal maps. The converter
+does not implement FlightGear's shaders,
 animation states, cabin or airline rights. It is not a finished production asset
 pipeline. The A320-216 source and textures came from `legoboyvdlp/A320-family`
 commit `098c98403c0ddd126681ecf3cb10c1761494153d`
-under GPLv2; the converted GLB has not been distributed with WORLDOS.
+under GPLv2; the branded review texture is at
+`Models/Liveries/CFM/4k/AAL-fuselage.png` and its engine atlas at
+`Models/Liveries/CFM/2k/AAL-engine.png` at the same revision. The converted GLB
+has **not** been distributed with WORLDOS. The offline Cesium preview blocked all
+non-local network requests and reported no page errors for the three branded views.
 
 ## Type metadata source investigated
 
