@@ -113,7 +113,7 @@ export async function syncOsmBuildings(
     try {
       const tileset = await createOsmBuildingsAsync({
         enableShowOutline: false,
-        defaultColor: Color.fromCssColorString('#6c7b8c').withAlpha(0.95),
+        defaultColor: Color.fromCssColorString('#d0cec8'),
       });
       if (viewer.isDestroyed()) {
         tileset.destroy();
@@ -145,7 +145,7 @@ export async function syncOsmBuildings(
       state.osmBuildingsTileset = tileset;
       state.osmBuildingsFailedAt = 0;
       tileset.show = String(basemapMode) !== 'google-3d' && altMeters <= 20_000;
-      options?.onCoverageNotice?.('3D Buildings active · Cesium OSM Buildings (observed footprints)');
+      options?.onCoverageNotice?.('OSM 3D buildings active (untextured geometry)');
       viewer.scene.requestRender();
       return;
     } catch (err) {
@@ -156,7 +156,7 @@ export async function syncOsmBuildings(
     }
   }
 
-  // Fallback when Ion token is missing or asset 96188 failed: bounded Overpass 3D footprints.
+  // Fallback when Ion token is missing or asset 96188 failed: bounded vector-tile footprints.
   if (
     typeof options?.latDeg === 'number' &&
     typeof options?.lonDeg === 'number' &&

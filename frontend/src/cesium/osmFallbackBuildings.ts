@@ -602,10 +602,10 @@ function buildPrimitiveForCell(
 
   const cosLat = Math.max(0.2, Math.cos((centerLat * Math.PI) / 180));
   const architecturalTones = [
-    ['#3b4553', '#424d5c', '#485464'], // low residential & industrial (< 14m)
-    ['#4f5e70', '#56667a', '#5d6e83'], // mid-rise urban blocks (14m..31m)
-    ['#63758b', '#6b7e95', '#73869e'], // high-rise apartments (32m..64m)
-    ['#7a8ea6', '#8397af', '#8ca0b8'], // skyline towers (>= 65m)
+    ['#c6c9c6', '#d0cec7', '#bfc8c9'], // low residential & industrial (< 14m)
+    ['#c9cac5', '#d4d0c8', '#c5cbcb'], // mid-rise urban blocks (14m..31m)
+    ['#cccbc5', '#d8d2c9', '#c9cecd'], // high-rise apartments (32m..64m)
+    ['#d2d0ca', '#dad5cc', '#cdd2d0'], // skyline towers (>= 65m)
   ] as const;
 
   const instances: GeometryInstance[] = [];
@@ -643,7 +643,7 @@ function buildPrimitiveForCell(
     const hash =
       Math.abs(Math.round(b.centerLon * 100_000) * 31 + Math.round(b.centerLat * 100_000) * 17) %
       3;
-    const tone = Color.fromCssColorString(architecturalTones[tier][hash]).withAlpha(0.95);
+    const tone = Color.fromCssColorString(architecturalTones[tier][hash]);
 
     // Sample multiple footprint perimeter points + center so hillside buildings never float
     let minGroundH = Number.isFinite(centerHeight) ? (centerHeight as number) : 0;
@@ -676,8 +676,8 @@ function buildPrimitiveForCell(
 
     const geom = new PolygonGeometry({
       polygonHierarchy: new PolygonHierarchy(positions),
-      height: baseHeight,
-      extrudedHeight: roofHeight,
+      height: roofHeight,
+      extrudedHeight: baseHeight,
       perPositionHeight: false,
       vertexFormat: PerInstanceColorAppearance.VERTEX_FORMAT,
     });
