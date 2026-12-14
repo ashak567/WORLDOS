@@ -32,6 +32,7 @@ import {
   PolylineGlowMaterialProperty,
   PolylineCollection,
   Material,
+  RequestScheduler,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   UrlTemplateImageryProvider,
@@ -144,6 +145,13 @@ Ion.defaultAccessToken = CONFIGURED_ION_TOKEN;
 // Leave GoogleMaps.defaultApiKey undefined when absent so createGooglePhotorealistic3DTileset
 // uses Cesium Ion Asset 2275207 instead of sending an empty ?key= that returns HTTP 403.
 GoogleMaps.defaultApiKey = CONFIGURED_GOOGLE_MAPS_KEY ? CONFIGURED_GOOGLE_MAPS_KEY : undefined;
+// Allow concurrent HTTP/2 tile streams on Esri CDN so imagery, roads, and labels don't starve each other.
+try {
+  const servers = (RequestScheduler as any).requestsByServer;
+  if (servers) {
+    servers['services.arcgisonline.com:443'] = 12;
+  }
+} catch {}
 
 function isWebgl2Context(viewer: Viewer): boolean { return Boolean((viewer.scene as any).context?.webgl2); }
 
@@ -732,11 +740,8 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           showCreditsOnScreen: true,
           cacheBytes: isMobileRef.current ? 128 * 1024 * 1024 : 256 * 1024 * 1024,
           maximumCacheOverflowBytes: 64 * 1024 * 1024,
-          maximumScreenSpaceError: isMobileRef.current ? 18 : 14,
-          skipLevelOfDetail: true,
-          baseScreenSpaceError: 512,
-          skipScreenSpaceErrorFactor: 8,
-          skipLevels: 1,
+          maximumScreenSpaceError: isMobileRef.current ? 16 : 12,
+          skipLevelOfDetail: false,
           cullRequestsWhileMoving: true,
           cullRequestsWhileMovingMultiplier: 60,
           preloadWhenHidden: false,
@@ -770,12 +775,30 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
             }
             googleTilesetRef.current = tileset;
             viewer.scene.primitives.add(tileset);
-            const removeInitialListener = tileset.initialTilesLoaded.addEventListener(() => {
+            let loadedTiles = 0;
+            const hideUnderlyingGlobe = () => {
               if (!viewer.isDestroyed() && googleTilesetRef.current === tileset) {
-                viewer.scene.globe.show = false;
+                if (viewer.scene.globe.show) {
+                  viewer.scene.globe.show = false;
+                }
                 viewer.scene.requestRender();
               }
+            };
+            const removeInitialListener = tileset.initialTilesLoaded.addEventListener(() => {
+              hideUnderlyingGlobe();
               removeInitialListener();
+            });
+            const removeTileLoadListener = tileset.tileLoad.addEventListener(() => {
+              loadedTiles++;
+              if (loadedTiles >= 4) {
+                hideUnderlyingGlobe();
+                removeTileLoadListener();
+              }
+            });
+            tileset.loadProgress.addEventListener(() => {
+              if (!viewer.isDestroyed() && googleTilesetRef.current === tileset) {
+                viewer.scene.requestRender();
+              }
             });
             void syncOsmBuildings(viewer, terrainCitiesRef.current, false, 'google-3d');
             setSurfaceNotice('Google Photorealistic 3D active · regional mesh coverage varies');
@@ -818,8 +841,9 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         const satImagery = ImageryLayer.fromProviderAsync(ArcGisMapServerImageryProvider.fromUrl(
           'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer', {
           enablePickFeatures: false,
+          maximumLevel: 18,
           credit: 'Esri, Maxar, Earthstar Geographics',
-        }));
+        } as any));
         viewer.imageryLayers.add(satImagery);
 
         // Road and street network overlaid cleanly without spawning unnecessary Z17-20 overlay fetches
@@ -988,7 +1012,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     viewer.resolutionScale = 1.0;
     viewer.scene.globe.tileCacheSize = isMobile ? 256 : 512;
     viewer.scene.globe.preloadAncestors = true;
-    viewer.scene.globe.loadingDescendantLimit = 32;
+    viewer.scene.globe.loadingDescendantLimit = 20;
     viewer.scene.globe.maximumScreenSpaceError = isMobile ? 2.2 : 1.9;
     viewer.scene.pickTranslucentDepth = false;
 
@@ -1227,17 +1251,18 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           return;
         }
         ticks++;
-        if (ticks >= 8 && viewer.scene.globe.tilesLoaded) {
+        const tilesetsSettled = !googleTilesetRef.current || googleTilesetRef.current.tilesLoaded;
+        if (ticks >= 8 && viewer.scene.globe.tilesLoaded && tilesetsSettled) {
           stableLoadedCount++;
         } else {
           stableLoadedCount = 0;
         }
-        if (stableLoadedCount >= 3 || ticks >= 90) {
+        if (stableLoadedCount >= 3 || ticks >= 160) {
           stopSettlePump();
           return;
         }
         viewer.scene.requestRender();
-      }, 45);
+      }, 60);
     };
 
     const onCameraMovedStartSettle = () => {
@@ -1247,8 +1272,10 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
     viewer.camera.percentageChanged = 0.02;
     viewer.camera.changed.addEventListener(onCameraMovedStartSettle);
     viewer.camera.moveEnd.addEventListener(onCameraMovedStartSettle);
+    let lastQueuedTiles = -1;
     const onTileLoadProgress = (queued: number) => {
-      if (!viewer.isDestroyed() && (queued === 0 || queued % 3 === 0)) {
+      if (!viewer.isDestroyed() && (queued !== lastQueuedTiles || queued === 0)) {
+        lastQueuedTiles = queued;
         viewer.scene.requestRender();
         if (queued > 0 && settlePumpTimer === null) {
           startSettlePump();

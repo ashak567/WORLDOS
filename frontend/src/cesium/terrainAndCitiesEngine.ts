@@ -90,7 +90,7 @@ export async function syncOsmBuildings(
 
   const isMobile = Boolean(options?.isMobile);
   const enableShadows = Boolean(options?.enableShadows);
-  const targetSse = isMobile ? 20 : options?.isLowTier ? 18 : 14;
+  const targetSse = isMobile ? 18 : options?.isLowTier ? 14 : 12;
   const altMeters = options?.cameraAltMeters ?? 5_000;
 
   // Prefer Cesium Ion OSM Buildings (`96188`) whenever a token is available.
@@ -131,16 +131,18 @@ export async function syncOsmBuildings(
       tileset.foveatedScreenSpaceError = true;
       tileset.foveatedConeSize = 0.2;
       tileset.progressiveResolutionHeightFraction = 0.5;
-      tileset.skipLevelOfDetail = true;
-      tileset.baseScreenSpaceError = 512;
-      tileset.skipScreenSpaceErrorFactor = 8;
-      tileset.skipLevels = 1;
+      tileset.skipLevelOfDetail = false;
       tileset.cacheBytes = isMobile ? 80 * 1024 * 1024 : 128 * 1024 * 1024;
       tileset.maximumCacheOverflowBytes = isMobile ? 24 * 1024 * 1024 : 32 * 1024 * 1024;
       tileset.preloadWhenHidden = false;
       tileset.loadSiblings = false;
       tileset.cullRequestsWhileMoving = true;
       tileset.cullRequestsWhileMovingMultiplier = 60;
+      tileset.loadProgress.addEventListener(() => {
+        if (!viewer.isDestroyed() && state.osmBuildingsTileset === tileset) {
+          viewer.scene.requestRender();
+        }
+      });
       viewer.scene.primitives.add(tileset);
       state.osmBuildingsTileset = tileset;
       state.osmBuildingsFailedAt = 0;
