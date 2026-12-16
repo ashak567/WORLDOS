@@ -145,11 +145,13 @@ Ion.defaultAccessToken = CONFIGURED_ION_TOKEN;
 // Leave GoogleMaps.defaultApiKey undefined when absent so createGooglePhotorealistic3DTileset
 // uses Cesium Ion Asset 2275207 instead of sending an empty ?key= that returns HTTP 403.
 GoogleMaps.defaultApiKey = CONFIGURED_GOOGLE_MAPS_KEY ? CONFIGURED_GOOGLE_MAPS_KEY : undefined;
-// Allow concurrent HTTP/2 tile streams on Esri CDN so imagery, roads, and labels don't starve each other.
+// Allow concurrent HTTP/2 tile streams on Esri, Ion, and Google CDNs so imagery, roads, and 3D tiles don't starve each other.
 try {
   const servers = (RequestScheduler as any).requestsByServer;
   if (servers) {
     servers['services.arcgisonline.com:443'] = 12;
+    servers['assets.ion.cesium.com:443'] = 12;
+    servers['tile.googleapis.com:443'] = 12;
   }
 } catch {}
 
@@ -741,7 +743,11 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           cacheBytes: isMobileRef.current ? 128 * 1024 * 1024 : 256 * 1024 * 1024,
           maximumCacheOverflowBytes: 64 * 1024 * 1024,
           maximumScreenSpaceError: isMobileRef.current ? 16 : 12,
-          skipLevelOfDetail: false,
+          skipLevelOfDetail: true,
+          immediatelyLoadDesiredLevelOfDetail: true,
+          baseScreenSpaceError: 512,
+          skipScreenSpaceErrorFactor: 8,
+          skipLevels: 1,
           cullRequestsWhileMoving: true,
           cullRequestsWhileMovingMultiplier: 60,
           preloadWhenHidden: false,
@@ -790,7 +796,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
             });
             const removeTileLoadListener = tileset.tileLoad.addEventListener(() => {
               loadedTiles++;
-              if (loadedTiles >= 4) {
+              if (loadedTiles >= 6) {
                 hideUnderlyingGlobe();
                 removeTileLoadListener();
               }
@@ -1087,6 +1093,9 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
           terrainCitiesRef.current.worldTerrainProvider = terrainProvider;
           viewer.terrainProvider = terrainProvider;
           viewer.scene.requestRender();
+          requestAnimationFrame(() => {
+            if (!viewer.isDestroyed()) viewer.scene.requestRender();
+          });
         }
       })
       .catch(() => {

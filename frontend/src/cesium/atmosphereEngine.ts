@@ -298,7 +298,7 @@ export function applyContinuousAtmosphere(
   globe.atmosphereMieScaleHeight = mix(3400, 4600, goldenWeight);
   globe.atmosphereMieAnisotropy = mix(0.82, 0.90, goldenWeight);
   globe.atmosphereLightIntensity = mix(15.5, 22.5, spaceFactor);
-  globe.atmosphereBrightnessShift = mix(0.10 + 0.08 * daylightWeight, 0.03, spaceFactor);
+  globe.atmosphereBrightnessShift = mix(0.14 + 0.10 * daylightWeight + 0.06 * lowAltFactor, 0.03, spaceFactor);
   globe.atmosphereSaturationShift = mix(0.06, 0.02, spaceFactor);
   globe.atmosphereHueShift = goldenWeight * 0.018;
 
@@ -322,7 +322,7 @@ export function applyContinuousAtmosphere(
     scene.skyAtmosphere.atmosphereMieScaleHeight = mix(3400, 4600, goldenWeight);
     scene.skyAtmosphere.atmosphereMieAnisotropy = mix(0.84, 0.91, goldenWeight);
     scene.skyAtmosphere.atmosphereLightIntensity = mix(15.5, 23.0, spaceFactor);
-    scene.skyAtmosphere.brightnessShift = mix(0.10 + 0.14 * daylightWeight, 0.12, spaceFactor);
+    scene.skyAtmosphere.brightnessShift = mix(0.16 + 0.14 * daylightWeight + 0.06 * lowAltFactor, 0.12, spaceFactor);
     scene.skyAtmosphere.saturationShift = mix(0.10, 0.05, spaceFactor);
     scene.skyAtmosphere.hueShift = goldenWeight * 0.022;
   }
