@@ -6,7 +6,12 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import gzip
+import threading
+import time
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from uuid import UUID, uuid4, uuid5
 
 from ..domain import (
@@ -52,6 +57,8 @@ class VesselRecord:
     observed_at: datetime
     source_locator: str
     truth_class: str = "OBSERVED"
+    source_slug: str = "aisstream"
+    source_name: str = "AISStream Live AIS"
 
 
 # Static demonstration records. These are not vessel observations.
@@ -3125,6 +3132,216 @@ import websockets
 from ..config import get_aisstream_settings
 
 
+_aisstream_cooldown_until: float = 0.0
+_digitraffic_lock = threading.Lock()
+_digitraffic_cache: tuple[list[VesselRecord], float] | None = None
+_digitraffic_meta_cache: tuple[dict[str, dict[str, Any]], float] | None = None
+
+DIGITRAFFIC_AIS_LOCATIONS_URL = "https://meri.digitraffic.fi/api/ais/v1/locations"
+DIGITRAFFIC_AIS_VESSELS_URL = "https://meri.digitraffic.fi/api/ais/v1/vessels"
+DIGITRAFFIC_AIS_CACHE_SECONDS = 180.0
+DIGITRAFFIC_META_CACHE_SECONDS = 1800.0
+
+_AIS_NAV_STATUS_LABELS: dict[int, str] = {
+    0: "Under way using engine",
+    1: "At anchor",
+    2: "Not under command",
+    3: "Restricted manoeuvrability",
+    4: "Constrained by draught",
+    5: "Moored",
+    6: "Aground",
+    7: "Engaged in fishing",
+    8: "Under way sailing",
+    15: "Not defined",
+}
+
+_AIS_SHIP_TYPE_LABELS: dict[int, str] = {
+    3: "Special",
+    4: "High speed craft",
+    5: "Tug",
+    6: "Passenger",
+    7: "Cargo",
+    8: "Tanker",
+    9: "Other",
+}
+
+
+def clear_maritime_live_cache() -> None:
+    """Reset in-memory maritime caches and cooldown timers (used in tests)."""
+    global _aisstream_cooldown_until, _digitraffic_cache, _digitraffic_meta_cache
+    _aisstream_cooldown_until = 0.0
+    with _digitraffic_lock:
+        _digitraffic_cache = None
+        _digitraffic_meta_cache = None
+
+
+def _http_get_json_gzip(url: str, accept: str, timeout_sec: float) -> Any:
+    req = Request(
+        url,
+        headers={
+            "Accept": accept,
+            "Accept-Encoding": "gzip",
+            "Digitraffic-User": "WORLDOS/0.1",
+            "User-Agent": "WORLDOS-Maritime/1.0",
+        },
+        method="GET",
+    )
+    with urlopen(req, timeout=timeout_sec) as resp:  # nosec B310: fixed HTTPS provider URL
+        raw = resp.read()
+        if str(resp.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+            raw = gzip.decompress(raw)
+    return json.loads(raw.decode("utf-8"))
+
+
+def fetch_digitraffic_marine_vessels(
+    limit: int = 300,
+    timeout_sec: float = 5.0,
+) -> list[VesselRecord]:
+    """Fetch live observed Baltic/Nordic AIS positions via Fintraffic Digitraffic (CC BY 4.0)."""
+    global _digitraffic_cache, _digitraffic_meta_cache
+    now_mono = time.monotonic()
+    with _digitraffic_lock:
+        if _digitraffic_cache is not None and (now_mono - _digitraffic_cache[1]) < DIGITRAFFIC_AIS_CACHE_SECONDS:
+            return _digitraffic_cache[0][:limit]
+
+    try:
+        loc_payload = _http_get_json_gzip(
+            DIGITRAFFIC_AIS_LOCATIONS_URL,
+            accept="application/geo+json, application/json;q=0.9",
+            timeout_sec=timeout_sec,
+        )
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError, gzip.BadGzipFile) as exc:
+        logger.warning("Digitraffic Marine AIS locations fetch failed: %s", exc)
+        with _digitraffic_lock:
+            return _digitraffic_cache[0][:limit] if _digitraffic_cache else []
+
+    meta_map: dict[str, dict[str, Any]] = {}
+    with _digitraffic_lock:
+        if _digitraffic_meta_cache is not None and (now_mono - _digitraffic_meta_cache[1]) < DIGITRAFFIC_META_CACHE_SECONDS:
+            meta_map = _digitraffic_meta_cache[0]
+    if not meta_map:
+        try:
+            vessels_meta = _http_get_json_gzip(
+                DIGITRAFFIC_AIS_VESSELS_URL,
+                accept="application/json;charset=utf-8",
+                timeout_sec=timeout_sec,
+            )
+            if isinstance(vessels_meta, list):
+                meta_map = {
+                    str(row.get("mmsi")): row
+                    for row in vessels_meta
+                    if isinstance(row, dict) and row.get("mmsi") is not None
+                }
+                with _digitraffic_lock:
+                    _digitraffic_meta_cache = (meta_map, time.monotonic())
+        except Exception as exc:
+            logger.debug("Digitraffic Marine AIS vessel metadata fetch skipped: %s", exc)
+
+    features = loc_payload.get("features") if isinstance(loc_payload, dict) else None
+    if not isinstance(features, list):
+        return []
+
+    records: list[VesselRecord] = []
+    now_dt = datetime.now(UTC)
+    for feat in features:
+        if not isinstance(feat, dict):
+            continue
+        props = feat.get("properties") or {}
+        geom = feat.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        mmsi_raw = feat.get("mmsi") or props.get("mmsi")
+        if mmsi_raw is None or len(coords) < 2:
+            continue
+        try:
+            lon = float(coords[0])
+            lat = float(coords[1])
+        except (TypeError, ValueError):
+            continue
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            continue
+
+        mmsi = str(mmsi_raw).strip()
+        meta = meta_map.get(mmsi, {})
+        raw_sog = props.get("sog")
+        try:
+            sog = float(raw_sog) if raw_sog is not None else 0.0
+        except (TypeError, ValueError):
+            sog = 0.0
+        if not (0.0 <= sog < 102.2):
+            continue
+
+        cog: float | None = None
+        if props.get("cog") is not None:
+            try:
+                cog_val = float(props["cog"])
+                if 0.0 <= cog_val < 360.0:
+                    cog = round(cog_val, 1)
+            except (TypeError, ValueError):
+                pass
+
+        heading: float | None = None
+        if props.get("heading") is not None:
+            try:
+                hdg_val = float(props["heading"])
+                if 0.0 <= hdg_val < 360.0:
+                    heading = round(hdg_val, 1)
+            except (TypeError, ValueError):
+                pass
+
+        ts_ms = props.get("timestampExternal")
+        observed_dt = now_dt
+        if ts_ms is not None:
+            try:
+                observed_dt = datetime.fromtimestamp(float(ts_ms) / 1000.0, tz=UTC)
+            except (TypeError, ValueError, OSError):
+                observed_dt = now_dt
+
+        nav_code = props.get("navStat")
+        nav_status = _AIS_NAV_STATUS_LABELS.get(int(nav_code), "Unknown") if isinstance(nav_code, int) else "Unknown"
+        ship_type_code = meta.get("shipType")
+        ship_type = _AIS_SHIP_TYPE_LABELS.get(int(ship_type_code) // 10, "Vessel") if isinstance(ship_type_code, int) and ship_type_code > 0 else "Vessel"
+        draught_raw = meta.get("draught")
+        draft_meters = round(float(draught_raw) / 10.0, 1) if isinstance(draught_raw, (int, float)) and draught_raw > 0 else None
+        imo_raw = meta.get("imo")
+        imo_str = str(imo_raw) if imo_raw and int(imo_raw) > 0 else None
+        name = str(meta.get("name") or "").strip() or f"Vessel {mmsi}"
+        callsign = str(meta.get("callSign") or "").strip() or None
+        destination = str(meta.get("destination") or "").strip() or "Unknown"
+
+        records.append(
+            VesselRecord(
+                mmsi=mmsi,
+                imo=imo_str,
+                name=name,
+                callsign=callsign,
+                flag="Unknown",
+                ship_type=ship_type,
+                latitude=lat,
+                longitude=lon,
+                sog_knots=round(sog, 1),
+                cog_degrees=cog,
+                heading_degrees=heading,
+                draft_meters=draft_meters,
+                destination=destination,
+                eta=None,
+                nav_status=nav_status,
+                observed_at=observed_dt,
+                source_locator=f"{DIGITRAFFIC_AIS_LOCATIONS_URL}#mmsi={mmsi}",
+                truth_class="OBSERVED",
+                source_slug="fi-digitraffic-ais",
+                source_name="Fintraffic Digitraffic Marine AIS (CC BY 4.0)",
+            )
+        )
+
+    # Prefer freshest live reports first (moving, named) so docked/historical transmitters don't skew freshness.
+    records.sort(key=lambda r: (-r.observed_at.timestamp(), r.sog_knots <= 0.1, r.name.startswith("Vessel "), r.mmsi))
+    if records:
+        with _digitraffic_lock:
+            _digitraffic_cache = (records, time.monotonic())
+        logger.info("Fetched %d live AIS vessels from Fintraffic Digitraffic", len(records))
+    return records[:limit]
+
+
 async def _collect_live_aisstream(api_key: str, max_vessels: int = 40, timeout_sec: float = 10.0) -> list[VesselRecord]:
     """Sample live worldwide AIS ship broadcasts from AISStream.io WebSocket with resilient SSL handshake."""
     url = "wss://stream.aisstream.io/v0/stream"
@@ -3195,14 +3412,17 @@ async def _collect_live_aisstream(api_key: str, max_vessels: int = 40, timeout_s
                 except (asyncio.TimeoutError, Exception):
                     continue
     except Exception as exc:
+        global _aisstream_cooldown_until
+        if "429" in str(exc):
+            _aisstream_cooldown_until = time.monotonic() + 900.0
         logger.warning("AISStream live connection error: %s", exc)
     return list(vessels.values())
 
 
 def fetch_maritime_vessels() -> list[VesselRecord]:
-    """Read live AISStream positions when configured; return sample set on fallback."""
+    """Read live AISStream or Digitraffic Marine AIS positions; return simulated set only if both fail."""
     settings = get_aisstream_settings()
-    if settings.is_configured and settings.api_key:
+    if settings.is_configured and settings.api_key and time.monotonic() >= _aisstream_cooldown_until:
         try:
             import concurrent.futures
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
@@ -3213,7 +3433,11 @@ def fetch_maritime_vessels() -> list[VesselRecord]:
                 logger.info("Successfully fetched %d live vessels from AISStream.io", len(live))
                 return live
         except Exception as exc:
-            logger.warning("Failed to collect live AISStream vessels, falling back to authoritative set: %s", exc)
+            logger.warning("Failed to collect live AISStream vessels, trying open AIS fallback: %s", exc)
+
+    digitraffic_live = fetch_digitraffic_marine_vessels(limit=300)
+    if digitraffic_live:
+        return digitraffic_live
 
     return load_sample_vessels()
 
@@ -3251,7 +3475,9 @@ def load_sample_vessels() -> list[VesselRecord]:
 def maritime_vessel_bundle(record: VesselRecord, retrieved_at: datetime) -> WorldBundle:
     """Normalize a VesselRecord into a canonical WORLDOS WorldBundle with strict provenance."""
     simulated = record.truth_class == "SIMULATED"
-    source_key = "worldos-sample-vessels" if simulated else "aisstream"
+    source_key = "worldos-sample-vessels" if simulated else getattr(record, "source_slug", "aisstream")
+    source_label = "WORLDOS Simulated Vessel Examples" if simulated else getattr(record, "source_name", "AISStream Live AIS")
+    is_digitraffic = source_key == "fi-digitraffic-ais"
     source_id = stable_id("source", source_key)
     entity_id = stable_id("entity", "vessel", record.mmsi)
     time_str = record.observed_at.isoformat()
@@ -3264,11 +3490,11 @@ def maritime_vessel_bundle(record: VesselRecord, retrieved_at: datetime) -> Worl
     source = Source(
         id=source_id,
         slug=source_key,
-        name="WORLDOS Simulated Vessel Examples" if simulated else "AISStream Live AIS",
-        publisher="WORLDOS demonstration data" if simulated else "AISStream.io",
-        license=None,
-        homepage="https://github.com/ashak567/WORLDOS" if simulated else "https://aisstream.io/",
-        refresh_policy="static demonstration positions" if simulated else "AISStream position broadcasts",
+        name=source_label,
+        publisher="WORLDOS demonstration data" if simulated else ("Fintraffic" if is_digitraffic else "AISStream.io"),
+        license="CC-BY-4.0" if is_digitraffic else None,
+        homepage="https://github.com/ashak567/WORLDOS" if simulated else ("https://meri.digitraffic.fi/" if is_digitraffic else "https://aisstream.io/"),
+        refresh_policy="static demonstration positions" if simulated else ("Digitraffic open Marine AIS" if is_digitraffic else "AISStream position broadcasts"),
     )
 
     entity = Entity(

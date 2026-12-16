@@ -1,6 +1,7 @@
 """CelesTrak orbital-element ingestion and satellite position propagation."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import logging
@@ -743,11 +744,17 @@ def refresh_satcat_metadata_cache(now: datetime | None = None) -> int:
 
     request = Request(
         CELESTRAK_SATCAT_URL,
-        headers={"Accept": "application/json", "User-Agent": "WORLDOS/0.1 satellite metadata"},
+        headers={
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+            "User-Agent": "WORLDOS/0.1 satellite metadata",
+        },
     )
     try:
         with urlopen(request, timeout=30) as response:  # nosec B310: fixed HTTPS provider URL
             raw = response.read(CELESTRAK_MAX_RESPONSE_BYTES + 1)
+            if str(response.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
         if len(raw) > CELESTRAK_MAX_RESPONSE_BYTES:
             raise SatelliteFeedError("CelesTrak SATCAT catalog exceeded the 25 MB response limit")
         rows = json.loads(raw.decode("utf-8"))
@@ -1087,11 +1094,17 @@ def _get_active_catalog(
 
         request = Request(
             CELESTRAK_ACTIVE_URL,
-            headers={"Accept": "application/json", "User-Agent": "WORLDOS/0.1 satellite catalog"},
+            headers={
+                "Accept": "application/json",
+                "Accept-Encoding": "gzip",
+                "User-Agent": "WORLDOS/0.1 satellite catalog",
+            },
         )
         try:
-            with urlopen(request, timeout=12) as response:  # nosec B310: fixed HTTPS provider URL
+            with urlopen(request, timeout=28) as response:  # nosec B310: fixed HTTPS provider URL
                 raw = response.read(CELESTRAK_MAX_RESPONSE_BYTES + 1)
+                if str(response.headers.get("Content-Encoding") or "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
+                    raw = gzip.decompress(raw)
             if len(raw) > CELESTRAK_MAX_RESPONSE_BYTES:
                 raise SatelliteFeedError("CelesTrak active catalog exceeded the 25 MB response limit")
             payload = json.loads(raw.decode("utf-8"))

@@ -1202,7 +1202,7 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
             isMobileRef.current,
             isSoftwareRendererRef.current,
           );
-          if (camHeight < 4500 && osmBuildingsEnabledRef.current && fallbackPreset.enableOsmBuildings) {
+          if (camHeight < 20_000 && osmBuildingsEnabledRef.current && fallbackPreset.enableOsmBuildings) {
             void syncOsmBuildings(
               viewer,
               terrainCitiesRef.current,
@@ -1572,6 +1572,13 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
             cameraAltMeters,
             Boolean(osmBuildingsEnabledRef.current && activePreset.enableOsmBuildings && basemapModeRef.current !== 'google-3d'),
           );
+          if (cameraAltMeters > 20_000) {
+            setSurfaceNotice((prev) =>
+              prev && (prev.includes('3D buildings') || prev.includes('OSM 3D') || prev.includes('Photorealistic 3D'))
+                ? null
+                : prev,
+            );
+          }
 
           const cloudsOn = layersRef.current.find((l) => l.id === 'live-clouds')?.enabled ?? true;
           // Fade the observed IR overview off nearby terrain; retain it as the volume mask.

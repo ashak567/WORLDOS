@@ -570,6 +570,7 @@ export type PredictionRunSummary = {
 };
 
 const apiBase = import.meta.env.VITE_WORLDOS_API ?? "http://localhost:8000";
+export const API_BASE = apiBase.replace(/\/+$/, "");
 
 export async function populationObservations(): Promise<Observation[]> {
   const response = await fetch(`${apiBase}/observations?measure=population.total`);

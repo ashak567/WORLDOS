@@ -1,3 +1,5 @@
+import { API_BASE } from '../api';
+
 export interface CloudBrightnessEstimate {
   brightness: number;
   hasClouds: boolean;
@@ -7,6 +9,7 @@ export interface CloudBrightnessEstimate {
 
 // A single geographic image avoids tile request quotas and visible tile boundaries.
 export const CLOUD_WMS = 'https://view.eumetsat.int/geoserver/wms';
+export const CLOUD_CAPS_WMS = 'https://view.eumetsat.int/geoserver/mumi/worldcloudmap_ir108/wms';
 export const CLOUD_LAYER = 'mumi:worldcloudmap_ir108';
 
 export interface CloudFrameInfo {
@@ -18,6 +21,7 @@ export interface CloudFrameInfo {
   ageLabel: string;
   isStale: boolean;
   imageUrl: string;
+  fallbackUrl?: string;
 }
 
 export function formatCloudAge(ageMinutes: number): string {
@@ -27,7 +31,7 @@ export function formatCloudAge(ageMinutes: number): string {
   return hrs > 0 ? `${hrs}h ${mins}m old` : `${mins}m ago`;
 }
 
-export function cloudFrame(rawTime: string, now = Date.now()): CloudFrameInfo {
+export function cloudFrame(rawTime: string, now = Date.now(), useBackendProxy = false): CloudFrameInfo {
   const ms = Date.parse(rawTime);
   if (!Number.isFinite(ms)) throw new Error('Invalid satellite observation time');
   const utcIso = new Date(ms).toISOString();
@@ -40,12 +44,14 @@ export function cloudFrame(rawTime: string, now = Date.now()): CloudFrameInfo {
     styles: '',
     srs: 'EPSG:4326',
     bbox: '-180,-90,180,90',
-    width: '1024',
-    height: '512',
+    width: '512',
+    height: '256',
     format: 'image/png',
     transparent: 'true',
     time: utcIso,
   });
+  const directUrl = `${CLOUD_WMS}?${params}`;
+  const backendUrl = `${API_BASE}/weather/clouds/image?time=${encodeURIComponent(utcIso)}`;
   return {
     rawTime: utcIso,
     utcIso,
@@ -54,7 +60,8 @@ export function cloudFrame(rawTime: string, now = Date.now()): CloudFrameInfo {
     ageMinutes,
     ageLabel: formatCloudAge(ageMinutes),
     isStale: ageMinutes >= 360,
-    imageUrl: `${CLOUD_WMS}?${params}`,
+    imageUrl: useBackendProxy ? backendUrl : directUrl,
+    fallbackUrl: useBackendProxy ? directUrl : undefined,
   };
 }
 
@@ -68,11 +75,38 @@ function parseIsoStepMs(rawInterval: string | undefined): number {
 }
 
 export async function fetchCloudFrames(signal: AbortSignal): Promise<CloudFrameInfo[]> {
-  const r = await fetch(`${CLOUD_WMS}?service=WMS&request=GetCapabilities`, { signal });
+  try {
+    const proxyController = new AbortController();
+    const onAbort = () => proxyController.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    const proxyTimeout = window.setTimeout(() => proxyController.abort(), 15000);
+    try {
+      const cachedResp = await fetch(`${API_BASE}/weather/clouds/frames`, { signal: proxyController.signal });
+      if (cachedResp.ok) {
+        const json = (await cachedResp.json()) as { frames?: Array<{ rawTime?: string; utcIso?: string }> };
+        const rawTimes = (json.frames || []).map((f) => f.rawTime || f.utcIso).filter((v): v is string => Boolean(v));
+        if (rawTimes.length > 0) {
+          const now = Date.now();
+          return rawTimes.map((ts) => cloudFrame(ts, now, true));
+        }
+      }
+    } finally {
+      window.clearTimeout(proxyTimeout);
+      signal.removeEventListener('abort', onAbort);
+    }
+  } catch {
+    if (signal.aborted) throw new Error('Aborted');
+  }
+
+  const r = await fetch(`${CLOUD_CAPS_WMS}?service=WMS&request=GetCapabilities`, { signal });
   if (!r.ok) throw new Error(`Satellite metadata HTTP ${r.status}`);
   const xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
   const layer = Array.from(xml.getElementsByTagName('Layer')).find((l) =>
-    Array.from(l.children).some((c) => c.localName === 'Name' && c.textContent === CLOUD_LAYER)
+    Array.from(l.children).some(
+      (c) =>
+        c.localName === 'Name' &&
+        (c.textContent === CLOUD_LAYER || c.textContent === 'worldcloudmap_ir108')
+    )
   );
   const dimension =
     layer &&
@@ -105,16 +139,14 @@ export async function fetchCloudFrames(signal: AbortSignal): Promise<CloudFrameI
 type CloudImage = { url: string; pixels: ImageData };
 const cache = new Map<string, Promise<CloudImage>>();
 
-export function loadCloudImage(frame: CloudFrameInfo): Promise<CloudImage> {
-  const found = cache.get(frame.rawTime);
-  if (found) return found;
-  const pending = new Promise<CloudImage>((resolve, reject) => {
+function fetchSingleCloudImage(url: string, timeoutMs = 45000): Promise<CloudImage> {
+  return new Promise<CloudImage>((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     const timer = window.setTimeout(() => {
       img.src = '';
       reject(new Error('Cloud image timed out'));
-    }, 20000);
+    }, timeoutMs);
     img.onerror = () => {
       clearTimeout(timer);
       reject(new Error('Cloud image unavailable'));
@@ -122,7 +154,7 @@ export function loadCloudImage(frame: CloudFrameInfo): Promise<CloudImage> {
     img.onload = () => {
       clearTimeout(timer);
       try {
-        if (img.width !== 1024 || img.height !== 512) {
+        if (img.width < 256 || img.height < 128 || img.width !== img.height * 2) {
           throw new Error('Unexpected cloud image dimensions');
         }
         const canvas = document.createElement('canvas');
@@ -147,7 +179,18 @@ export function loadCloudImage(frame: CloudFrameInfo): Promise<CloudImage> {
         reject(e);
       }
     };
-    img.src = frame.imageUrl;
+    img.src = url;
+  });
+}
+
+export function loadCloudImage(frame: CloudFrameInfo): Promise<CloudImage> {
+  const found = cache.get(frame.rawTime);
+  if (found) return found;
+  const pending = fetchSingleCloudImage(frame.imageUrl).catch((err) => {
+    if (frame.fallbackUrl && frame.fallbackUrl !== frame.imageUrl) {
+      return fetchSingleCloudImage(frame.fallbackUrl);
+    }
+    throw err;
   });
   cache.set(frame.rawTime, pending);
   while (cache.size > 3) {
@@ -169,9 +212,11 @@ export async function sampleSatelliteCloudBrightness(
   if (!rawTime || !Number.isFinite(lon) || !Number.isFinite(lat)) return null;
   try {
     const { pixels } = await loadCloudImage(cloudFrame(rawTime));
-    const x = Math.min(1023, Math.max(0, Math.floor(((lon + 180) / 360) * 1024)));
-    const y = Math.min(511, Math.max(0, Math.floor(((90 - lat) / 180) * 512)));
-    const idx = (y * 1024 + x) * 4;
+    const w = Math.max(1, pixels.width);
+    const h = Math.max(1, pixels.height);
+    const x = Math.min(w - 1, Math.max(0, Math.floor(((lon + 180) / 360) * w)));
+    const y = Math.min(h - 1, Math.max(0, Math.floor(((90 - lat) / 180) * h)));
+    const idx = (y * w + x) * 4;
     const brightness = (pixels.data[idx] / 255) * (pixels.data[idx + 3] / 255);
     const estimatedBaseMeters = Math.round(2200 + brightness * 4200);
     return {

@@ -26,7 +26,7 @@ if (_backend_dir / '.env').exists():
     load_dotenv(_backend_dir / '.env')
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, model_validator
 
 from .domain import (
@@ -170,6 +170,9 @@ from .simulation import (
 from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
 from .transit import fetch_transit_infrastructure, realtime_feed_catalog, refresh_transit_feeds, transit_enabled
+from .ingestion.adsb_lol import fetch_adsb_lol_aircraft
+from .ingestion.clouds import get_cached_cloud_frames, get_cached_cloud_image_png, warm_cloud_cache
+from .ingestion.maritime import fetch_digitraffic_marine_vessels
 from .transport_journey import resolve_transport_journey
 from .ingestion.india_transit import india_transit_status
 from .ingestion.gtfs_realtime import FEED_BY_ID
@@ -232,9 +235,10 @@ async def _scheduled_ingestion(
 async def lifespan(_app: FastAPI):
     tasks = [
         asyncio.create_task(_scheduled_ingestion("OpenSky", lambda: ingest_opensky_states(global_snapshot=True), lambda: get_opensky_settings().is_configured, 10 * 60, initial_delay_seconds=5)),
-        asyncio.create_task(_scheduled_ingestion("AISStream", ingest_maritime_vessels, lambda: get_aisstream_settings().is_configured, 5 * 60)),
+        asyncio.create_task(_scheduled_ingestion("AISStream", ingest_maritime_vessels, lambda: True, 5 * 60)),
         asyncio.create_task(_scheduled_ingestion("NASA FIRMS", ingest_thermal_anomalies, lambda: get_firms_settings().is_configured, 15 * 60)),
         asyncio.create_task(_scheduled_ingestion("CelesTrak catalog cache", refresh_satellite_catalog_cache, lambda: True, 6 * 60 * 60)),
+        asyncio.create_task(_scheduled_ingestion("EUMETSAT cloud cache", warm_cloud_cache, lambda: True, 15 * 60, initial_delay_seconds=1)),
         asyncio.create_task(_scheduled_ingestion("GTFS-Realtime", refresh_transit_feeds, transit_enabled, 30)),
     ]
     try:
@@ -1435,6 +1439,9 @@ def _vessel_record_to_api(r: Any) -> dict[str, Any]:
     time_str = r.observed_at.isoformat()
     obs_id = stable_id("observation", "vessel", r.mmsi, time_str)
     entity_id = stable_id("entity", "vessel", r.mmsi)
+    is_observed = getattr(r, "truth_class", "") == "OBSERVED"
+    source_slug = getattr(r, "source_slug", "aisstream") if is_observed else "simulated-vessels"
+    source_name = getattr(r, "source_name", "AISStream.io") if is_observed else "Simulated Maritime Corridor"
     return {
         "observation_id": obs_id,
         "entity_id": entity_id,
@@ -1449,8 +1456,8 @@ def _vessel_record_to_api(r: Any) -> dict[str, Any]:
         "geometry": {"type": "Point", "coordinates": [r.longitude, r.latitude]},
         "evidence_locator": r.source_locator,
         "evidence_content_hash": stable_id("hash", r.source_locator),
-        "source_slug": "aisstream" if getattr(r, "truth_class", "") == "OBSERVED" else "simulated-vessels",
-        "source_name": "AISStream.io" if getattr(r, "truth_class", "") == "OBSERVED" else "Simulated Maritime Corridor",
+        "source_slug": source_slug,
+        "source_name": source_name,
         "confidence": 1.0,
         "attributes": {
             "mmsi": r.mmsi,
@@ -1551,6 +1558,13 @@ def _load_fresh_aircraft_from_db_or_live(timeout_sec: float = 3.5) -> tuple[list
                 return [_aircraft_record_to_api(r, truth_class="OBSERVED") for r in live], "observed"
         except Exception as exc:
             logger.warning("Could not fetch live OpenSky aircraft: %s", exc)
+
+    try:
+        adsb_rows = fetch_adsb_lol_aircraft(timeout_sec=max(4.0, float(timeout_sec)))
+        if adsb_rows:
+            return [_enrich_aircraft_payload(r) for r in adsb_rows], "observed"
+    except Exception as exc:
+        logger.warning("Could not fetch live ADSB.lol fallback aircraft: %s", exc)
 
     return None, "none"
 
@@ -1657,7 +1671,28 @@ def list_maritime_vessels(
     except Exception as exc:
         logger.warning("Could not query DB maritime vessels: %s; serving global sample fleet", exc)
 
-    # Fall back to sample/simulated maritime vessels if database has no stored AIS observations yet
+    try:
+        live_digitraffic = fetch_digitraffic_marine_vessels(limit=max(limit_v, 300), timeout_sec=4.0)
+        if live_digitraffic:
+            live_filtered: list[dict[str, Any]] = []
+            min_lon_f = float(min_lon_v) if min_lon_v is not None else None
+            min_lat_f = float(min_lat_v) if min_lat_v is not None else None
+            max_lon_f = float(max_lon_v) if max_lon_v is not None else None
+            max_lat_f = float(max_lat_v) if max_lat_v is not None else None
+            for r in live_digitraffic:
+                if min_lon_f is not None and max_lon_f is not None and not (min_lon_f <= r.longitude <= max_lon_f):
+                    continue
+                if min_lat_f is not None and max_lat_f is not None and not (min_lat_f <= r.latitude <= max_lat_f):
+                    continue
+                live_filtered.append(_vessel_record_to_api(r))
+                if len(live_filtered) >= limit_v:
+                    break
+            if live_filtered:
+                return live_filtered
+    except Exception as exc:
+        logger.warning("Could not fetch live Digitraffic marine AIS vessels: %s", exc)
+
+    # Fall back to sample/simulated maritime vessels if database and live AIS feeds are unavailable
     sample_records = load_sample_vessels()
     min_lon_f = float(min_lon_v) if min_lon_v is not None else None
     min_lat_f = float(min_lat_v) if min_lat_v is not None else None
@@ -1679,7 +1714,7 @@ def list_maritime_vessels(
 @app.post("/ingest/maritime/vessels")
 def ingest_maritime_vessels() -> dict[str, Any]:
     repo = WorldRepository()
-    records = fetch_maritime_vessels()
+    records = [r for r in fetch_maritime_vessels() if getattr(r, "truth_class", "SIMULATED") != "SIMULATED"]
     now = datetime.now(UTC)
     persisted = 0
     for r in records:
@@ -1942,6 +1977,35 @@ def ingest_cameras() -> dict[str, Any]:
         repo.ingest(bundle)
         persisted += 1
     return {"status": "completed", "records_fetched": len(records), "records_persisted": persisted}
+
+
+@app.get("/weather/clouds/frames")
+def list_weather_cloud_frames() -> dict[str, Any]:
+    """Return cached EUMETSAT IR cloud observation timestamps."""
+    try:
+        frames = get_cached_cloud_frames(timeout_sec=35.0)
+        return {"frames": frames}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Satellite cloud metadata unavailable: {exc}") from exc
+
+
+@app.get("/weather/clouds/image")
+def get_weather_cloud_image(time: str = Query(..., description="ISO-8601 UTC observation timestamp")) -> Response:
+    """Serve cached EUMETSAT 512x256 IR cloud PNG image."""
+    try:
+        png_bytes = get_cached_cloud_image_png(time, timeout_sec=45.0)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Satellite cloud image unavailable: {exc}") from exc
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=600",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
 
 
 @app.get("/weather/live")

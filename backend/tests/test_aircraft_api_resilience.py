@@ -133,6 +133,7 @@ class TestAircraftApiResilience(unittest.TestCase):
             patch("app.main.WorldRepository") as mock_repo_cls,
             patch("app.main.get_opensky_settings", return_value=mock_settings),
             patch("app.main.fetch_aircraft_states", side_effect=OpenSkyConnectionError("timed out")),
+            patch("app.main.fetch_adsb_lol_aircraft", return_value=[]),
         ):
             mock_repo_cls.return_value.aircraft_states.side_effect = RuntimeError("statement timeout")
             t0 = time.perf_counter()
@@ -141,6 +142,55 @@ class TestAircraftApiResilience(unittest.TestCase):
             self.assertLess(elapsed, 0.5)
             self.assertEqual(len(rows), 5)
             self.assertTrue(all(r.get("truth_class") == "SIMULATED" for r in rows))
+
+    def test_list_aircraft_states_falls_back_to_adsb_lol_observed_when_opensky_times_out(self) -> None:
+        from app.ingestion.adsb_lol import clear_adsb_lol_cache, fetch_adsb_lol_aircraft
+
+        clear_adsb_lol_cache()
+        mock_settings = MagicMock()
+        mock_settings.is_configured = True
+        sample_payload = {
+            "now": 1765872000000,
+            "ac": [
+                {
+                    "hex": "800456",
+                    "flight": "IGO214  ",
+                    "t": "A320",
+                    "r": "VT-IJA",
+                    "lat": 17.24,
+                    "lon": 78.43,
+                    "alt_baro": 34000,
+                    "gs": 452.0,
+                    "track": 122.0,
+                    "seen_pos": 2.0,
+                    "category": "A3",
+                }
+            ],
+        }
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        fake_resp.read.return_value = json.dumps(sample_payload).encode("utf-8")
+        fake_resp.headers = {"x-ratelimit-remaining": "420", "x-ratelimit-reset": "3600"}
+
+        with (
+            patch("app.main.WorldRepository") as mock_repo_cls,
+            patch("app.main.get_opensky_settings", return_value=mock_settings),
+            patch("app.main.fetch_aircraft_states", side_effect=OpenSkyConnectionError("timed out")),
+            patch("app.ingestion.adsb_lol.urlopen", return_value=fake_resp),
+        ):
+            mock_repo_cls.return_value.aircraft_states.return_value = []
+            rows = list_aircraft_states(limit=10)
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+            self.assertEqual(row["truth_class"], "OBSERVED")
+            self.assertEqual(row["source_slug"], "adsb-lol")
+            self.assertEqual(row["attributes"]["icao_type_designator"], "A320")
+            self.assertFalse(row["attributes"]["icao_type_verified"])
+            self.assertEqual(row["attributes"]["icao_type_truth_class"], "INFERRED")
+            # Second call reuses process cache cleanly
+            self.assertEqual(len(fetch_adsb_lol_aircraft()), 1)
+        clear_adsb_lol_cache()
 
 
 if __name__ == "__main__":

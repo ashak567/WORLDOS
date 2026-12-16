@@ -55,34 +55,43 @@ export const SatelliteClouds: React.FC<SatelliteCloudsProps> = ({
 
     setLoading(true);
     setFetchError(null);
-    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    const timeout = window.setTimeout(() => controller.abort(), 60000);
     try {
       const parsed = await fetchCloudFrames(controller.signal);
       if (!mountedRef.current || !enabledRef.current || gen !== loadGenRef.current) return;
 
-      // Preload frames; a failed older frame must not prevent displaying a working latest frame.
-      const settled = await Promise.allSettled(parsed.map((f) => loadCloudImage(f)));
+      // Display the latest observation as soon as it resolves without blocking on older playback frames.
+      const latestFrame = parsed[parsed.length - 1];
+      await loadCloudImage(latestFrame);
       if (!mountedRef.current || !enabledRef.current || gen !== loadGenRef.current) return;
 
-      const workingFrames = parsed.filter((_, i) => settled[i].status === 'fulfilled');
-      if (workingFrames.length === 0) {
-        const firstErr = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
-        throw firstErr?.reason instanceof Error
-          ? firstErr.reason
-          : new Error('Cloud imagery unavailable');
-      }
+      const useProxy = Boolean(latestFrame.fallbackUrl);
+      const initialFrame = cloudFrame(latestFrame.rawTime, Date.now(), useProxy);
+      setFrames([initialFrame]);
+      setActiveIndex(0);
+      setLoading(false);
+      onActiveFrameChangeRef.current(initialFrame);
 
-      const now = Date.now();
-      const refreshed = workingFrames.map((f) => cloudFrame(f.rawTime, now));
-      const partialFailure = workingFrames.length < parsed.length;
-      if (partialFailure) {
-        setFetchError('Some older cloud frames were unavailable; showing loaded imagery');
-      }
+      const older = parsed.slice(0, -1);
+      if (older.length > 0) {
+        const olderSettled = await Promise.allSettled(older.map((f) => loadCloudImage(f)));
+        if (!mountedRef.current || !enabledRef.current || gen !== loadGenRef.current) return;
 
-      setFrames(refreshed);
-      const latestIdx = refreshed.length - 1;
-      setActiveIndex(latestIdx);
-      onActiveFrameChangeRef.current(refreshed[latestIdx]);
+        const workingFrames = [
+          ...older.filter((_, i) => olderSettled[i].status === 'fulfilled'),
+          latestFrame,
+        ];
+        const now = Date.now();
+        const refreshed = workingFrames.map((f) => cloudFrame(f.rawTime, now, useProxy));
+        if (workingFrames.length < parsed.length) {
+          setFetchError('Some older cloud frames were unavailable; showing loaded imagery');
+        }
+
+        setFrames(refreshed);
+        const latestIdx = refreshed.length - 1;
+        setActiveIndex(latestIdx);
+        onActiveFrameChangeRef.current(refreshed[latestIdx]);
+      }
     } catch (err) {
       if (controller.signal.aborted && (!enabledRef.current || gen !== loadGenRef.current)) return;
       if (!mountedRef.current || !enabledRef.current || gen !== loadGenRef.current) return;
@@ -126,7 +135,7 @@ export const SatelliteClouds: React.FC<SatelliteCloudsProps> = ({
     if (!enabled || frames.length === 0) return;
     const ageTimer = window.setInterval(() => {
       const now = Date.now();
-      setFrames((prev) => prev.map((f) => cloudFrame(f.rawTime, now)));
+      setFrames((prev) => prev.map((f) => cloudFrame(f.rawTime, now, Boolean(f.fallbackUrl))));
     }, 60_000);
     return () => window.clearInterval(ageTimer);
   }, [enabled, frames.length]);
@@ -146,7 +155,7 @@ export const SatelliteClouds: React.FC<SatelliteCloudsProps> = ({
   if (!enabled || inCockpit) return null;
 
   const rawCurrent = frames[activeIndex] || activeFrame;
-  const current = rawCurrent ? cloudFrame(rawCurrent.rawTime, Date.now()) : null;
+  const current = rawCurrent ? cloudFrame(rawCurrent.rawTime, Date.now(), Boolean(rawCurrent.fallbackUrl)) : null;
 
   const selectIndex = (idx: number) => {
     if (!frames[idx]) return;
