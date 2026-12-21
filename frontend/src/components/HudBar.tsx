@@ -208,6 +208,7 @@ export const HudBar: React.FC<HudBarProps> = ({
       </div>
 
       <div className="hud-center-group">
+        <a href="/cabin.html" className="hud-dropdown-trigger-btn" style={{textDecoration:'none',whiteSpace:'nowrap'}}>&#9992; CABIN</a>
         {/* 3D Geospatial Globe Badge */}
         <div className="mode-switcher" role="group" aria-label="Geospatial Projection Mode">
           <div className="mode-btn active" style={{ cursor: 'default', pointerEvents: 'none' }}>
