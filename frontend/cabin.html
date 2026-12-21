@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WORLDOS • A320 cabin</title><link rel="stylesheet" href="/src/cabin.css"></head>
+<body>
+<header><a href="/">‹ &nbsp; WORLDOS</a><span>CABIN EXPLORER</span><button id="test">Test booking ↗</button></header>
+<main><section>
+<video muted playsinline preload="metadata" poster="/cabin/A320-216-cinematic-preview.png" src="/cabin/arrival.mp4"></video>
+<canvas hidden aria-label="Drag to look around the passenger cabin"></canvas>
+<div class="title"><small id="mode">IN FLIGHT</small><h1>Airbus A320-216</h1></div>
+<footer><button id="fly">↻ Fly-by</button><button id="aisle">Aisle</button><button id="look">Window</button><button id="reset">Forward</button></footer>
+</section>
+<aside><small>ECONOMY &nbsp; / &nbsp; 3 + 3</small><h2 id="choice">Choose a seat</h2>
+<div id="hint" role="status">Explore a concept cabin. No live availability.</div>
+<div id="map"></div>
+<a class="action" href="https://www.airindiaexpress.com/en/book-flights/" target="_blank" rel="noopener">Book on Air India Express ↗</a>
+<p>Choose your flight and seat again with the airline. The actual layout may differ.</p>
+<a href="/models/aircraft/NOTICE.txt" class="credit">Aircraft credits</a></aside></main>
+<dialog><button id="close">Close</button><h2>Duffel test booking</h2>
+<p>One adult · Nonstop economy · Test data only. No ticket or charge. The 3D cabin is illustrative.</p>
+<form><label>From<input name="origin" required pattern="[A-Za-z]{3}" placeholder="BLR" maxlength="3"></label>
+<label>To<input name="destination" required pattern="[A-Za-z]{3}" placeholder="DEL" maxlength="3"></label>
+<label>Date<input type="date" name="departure" required></label><button class="action">Search test flights</button></form>
+<div id="result" role="status"></div></dialog>
+<script type="module" src="/src/cabin.js"></script></body></html>

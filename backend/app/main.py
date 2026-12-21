@@ -250,6 +250,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="WORLDOS", version="0.1.0", description="Evidence-first world model API", lifespan=lifespan)
+from .cabin import router as cabin_router
+app.include_router(cabin_router)
 _assistant_session_lock = threading.Lock()
 # ponytail: process-local rolling cap; prune active addresses per request, and use shared storage if scaling beyond one worker.
 _assistant_session_requests: dict[str, list[float]] = {}

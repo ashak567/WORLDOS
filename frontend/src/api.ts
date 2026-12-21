@@ -569,7 +569,7 @@ export type PredictionRunSummary = {
   created_at: string;
 };
 
-const apiBase = import.meta.env.VITE_WORLDOS_API ?? "http://localhost:8000";
+const apiBase = import.meta.env.VITE_WORLDOS_API?.trim().replace(/\/$/, "") || (import.meta.env.DEV ? "http://localhost:8000" : "https://worldos-api.onrender.com");
 export const API_BASE = apiBase.replace(/\/+$/, "");
 
 export async function populationObservations(): Promise<Observation[]> {
