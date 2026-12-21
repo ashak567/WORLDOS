@@ -66,16 +66,17 @@ function fly(){
  $('#mode').textContent='IN FLIGHT'
 }
 function show(id){
- if(!draw)return
+ if(!draw){$('#mode').textContent='LOADING CABIN';return}
  const token=++revision;video.pause();video.hidden=true;canvas.hidden=false
  const [x,y,z]=id?layout[id]:[0,8,0]
  yaw=-x*.2;pitch=id?-.13:-.04
  $('#mode').textContent=id?'SEAT '+id+'   /   DRAG TO LOOK AROUND':'AISLE   /   DRAG TO LOOK AROUND'
+ if(!reduced)canvas.animate([{opacity:0},{opacity:1}],{duration:id?220:550})
  const start=performance.now()
  function step(now){
  if(token!==revision)return
- const a=reduced?1:Math.min(1,Math.max(0,(now-start)/(id?450:2100)))
- eye=[x,y-(id ? .025 : 0)+(id ? .045 : 3)*(1-a)**3,id?z+1.12:.58]
+ const a=reduced?1:Math.min(1,Math.max(0,(now-start)/(id?450:3500)))
+ eye=[x,y-(id ? .025 : 0)+(id ? .045 : 2.6)*(1-a)**3,id?z+1.12:.61+.11*(1-a)]
  draw();if(a<1)requestAnimationFrame(step)
  }
  step(start)
@@ -114,8 +115,9 @@ async function start(){
   $('#map').append(row)
  }
  await viewer()
- if(seat||video.ended)show(seat)
+ if(seat||video.ended||video.error||reduced||video.paused)show(seat)
 }
+video.onerror=()=>{if(draw)show(seat)}
 start().catch(e=>{console.error(e);$('#mode').textContent='3D unavailable · WebGL 2 required';video.poster='/cabin/View-1.png';video.load()})
 
 const modal=$('dialog'), result=$('#result'), form=$('form')
