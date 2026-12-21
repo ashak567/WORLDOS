@@ -50,6 +50,7 @@ export default defineConfig(({ mode }) => {
     define: fallbackDefine,
     build: {
       rollupOptions: {
+        input: { main: path.resolve(__dirname, "index.html"), cabin: path.resolve(__dirname, "cabin.html") },
         output: {
           manualChunks: {
             cesium: ["cesium"],
