@@ -128,11 +128,11 @@ function withSnapshotFeedHealth(
       : 'OBSERVED'
     : undefined;
   const activeSource = sourceNames?.find((name) => Boolean(name && name.trim()))?.trim();
-  const status = !timestamps.length ? 'unavailable' : freshCount === timestamps.length ? 'fresh' : freshCount ? 'partial' : 'stale';
+  const status = allSimulated ? 'partial' : !timestamps.length ? 'unavailable' : freshCount === timestamps.length ? 'fresh' : freshCount ? 'partial' : 'stale';
   return layers.map((layer) => layer.id === layerId
     ? {
         ...layer,
-        source: activeSource && !allSimulated ? activeSource : layer.source,
+        source: activeSource ? activeSource : layer.source,
         truthClass: resolvedTruth ?? layer.truthClass,
         feedStatus: status,
         lastUpdated: newest === undefined ? undefined : new Date(newest).toISOString(),
@@ -145,6 +145,9 @@ function withSnapshotFeedHealth(
       }
     : layer);
 }
+
+// Sample corridors are only visible when explicitly requested for demonstrations.
+const showAircraftDemo = new URLSearchParams(window.location.search).get('aircraftDemo') === '1';
 
 const EMPTY_TRANSIT_VEHICLES: TransitResponse['vehicles'] = [];
 
@@ -319,8 +322,8 @@ export default function App() {
 
   useEffect(() => {
     const refreshSnapshotHealth = () => {
-      setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraft.map((a) => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.', aircraft.map((a) => a.truth_class), aircraft.map((a) => a.source_name)));
-      setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vessels.map((v) => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.', vessels.map((v) => v.truth_class), vessels.map((v) => v.source_name)));
+      setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraft.map((a) => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying OpenSky and ADSB.lol automatically.', aircraft.map((a) => a.truth_class), aircraft.map((a) => a.source_name)));
+      setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vessels.map((v) => v.observed_at), 10 * 60_000, 'No current AIS observations. Retrying automatically.', vessels.map((v) => v.truth_class), vessels.map((v) => v.source_name)));
     };
     const interval = setInterval(refreshSnapshotHealth, 60_000);
     return () => clearInterval(interval);
@@ -584,11 +587,12 @@ export default function App() {
   const regionalScope = regionalBbox ? `${regionalBbox.min_lon}:${regionalBbox.min_lat}` : 'global';
 
   useAdaptivePolling(aircraftOn, regionalScope, regionalBbox ? 20_000 : 30_000, async signal => {
-    const rows = await fetchAircraftStates(regionalBbox, 5_000, signal);
+    const incoming = await fetchAircraftStates(regionalBbox, 5_000, signal);
+    const rows = showAircraftDemo ? incoming : incoming.filter(row => row.truth_class === 'OBSERVED');
     if (signal.aborted) return;
     setAircraft(prev => (regionalBbox ? mergeSnapshots(prev, rows) : rows));
     if (rows.length > 0 || !regionalBbox) {
-      setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No stored OpenSky observations; configure credentials and ingest a snapshot.', rows.map(a => a.truth_class), rows.map(a => a.source_name)));
+      setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying OpenSky and ADSB.lol automatically.', rows.map(a => a.truth_class), rows.map(a => a.source_name)));
     }
   });
   useAdaptivePolling(vesselsOn, regionalScope, regionalBbox ? 30_000 : 45_000, async signal => {
@@ -596,7 +600,7 @@ export default function App() {
     if (signal.aborted) return;
     setVessels(prev => (regionalBbox ? mergeSnapshots(prev, rows) : rows));
     if (rows.length > 0 || !regionalBbox) {
-      setLayers(prev => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map(v => v.observed_at), 10 * 60_000, 'No stored AIS observations; configure AISStream and ingest positions.', rows.map(v => v.truth_class), rows.map(v => v.source_name)));
+      setLayers(prev => withSnapshotFeedHealth(prev, 'maritime-vessels', rows.map(v => v.observed_at), 10 * 60_000, 'No current AIS observations. Retrying automatically.', rows.map(v => v.truth_class), rows.map(v => v.source_name)));
     }
   });
   // The satellite API has no spatial filter. Keep its complete catalogue for orbit/search
