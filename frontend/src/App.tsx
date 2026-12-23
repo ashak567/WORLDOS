@@ -54,6 +54,7 @@ import { GlobeEngine3D } from './components/GlobeEngine3D';
 import { useAdaptivePolling, mergeSnapshots } from './useAdaptivePolling';
 import { readQualityPreference } from './cesium/performanceQuality';
 import { HudBar } from './components/HudBar';
+import { fetchFlightRoute, type FlightRoute } from './aircraftRoute';
 import { LayerDock } from './components/LayerDock';
 import { CommandPalette } from './components/CommandPalette';
 import { EntityDetailsPanel } from './components/EntityDetailsPanel';
@@ -228,6 +229,38 @@ export default function App() {
 
   // First-Person Live Aircraft Cockpit Mode
   const [cockpitAircraft, setCockpitAircraft] = useState<AircraftState | null>(null);
+  const focusedPlane: AircraftState | null = cockpitAircraft ?? (selectedItem?.type === 'aircraft' ? selectedItem.data : null);
+  const flightHex = focusedPlane?.source_slug === 'planedata' && focusedPlane.truth_class === 'OBSERVED'
+    ? focusedPlane.attributes.icao24 : undefined;
+  const flightCall = focusedPlane?.attributes.callsign?.trim() || '';
+  const flightKey = flightHex ? flightHex + '/' + flightCall : '';
+  const [routeResult, setRouteResult] = useState<{ key: string; route: FlightRoute } | null>(null);
+  useEffect(() => {
+    setRouteResult(null);
+    if (!flightHex) return;
+    let closed = false;
+    let timer: number;
+    let controller: AbortController;
+    const refresh = async () => {
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
+      const route = await fetchFlightRoute(flightHex, flightCall, controller.signal)
+        .catch(() => ({ route_status: 'unavailable' } as const));
+      window.clearTimeout(timeout);
+      if (closed) return;
+      setRouteResult({ key: flightKey, route });
+      timer = window.setTimeout(refresh, 60000);
+    };
+    void refresh();
+    return () => { closed = true; controller.abort(); window.clearTimeout(timer); };
+  }, [flightHex, flightCall, flightKey]);
+  const routedPlane = useMemo(() => {
+    if (!focusedPlane || !flightKey) return focusedPlane;
+    const route = routeResult?.key === flightKey ? routeResult.route : { route_status: 'loading' };
+    return { ...focusedPlane, attributes: { ...focusedPlane.attributes, is_international: undefined, ...route } };
+  }, [focusedPlane, flightKey, routeResult]);
+  const routedItem = useMemo(() => selectedItem?.type === 'aircraft' && routedPlane
+    ? { ...selectedItem, data: routedPlane } : selectedItem, [selectedItem, routedPlane]);
   const handleExitCockpit = useCallback(() => {
     if (cockpitAircraft) {
       const lon = cockpitAircraft.longitude;
@@ -930,7 +963,7 @@ export default function App() {
           selectedPlace={selectedPlace}
           onSelectPlace={handleGlobeSelectPlace}
           targetLocation={targetLocation}
-          selectedItem={selectedItem}
+          selectedItem={routedItem}
           userNavState={navState}
           onUserPannedCamera={onUserPannedCamera}
           rainFxEnabled={rainFxEnabled}
@@ -1047,7 +1080,7 @@ export default function App() {
       {/* Entity & Event Details Dossier Drawer (Hidden during Cockpit Mode) */}
       {!cockpitAircraft && (
         <EntityDetailsPanel
-          selectedItem={selectedItem}
+          selectedItem={routedItem}
           track={selectedTrack}
           onReplayPointChange={setReplayPoint}
           onClose={() => {
@@ -1056,7 +1089,7 @@ export default function App() {
             setReplayPoint(null);
           }}
           onEnterCockpit={(aircraft) => {
-            setCockpitAircraft(aircraft);
+            setCockpitAircraft(focusedPlane ?? aircraft);
             setSelectedItem(null);
             setSelectedTrack(null);
           }}
@@ -1146,7 +1179,7 @@ export default function App() {
       {/* Live First-Person Aircraft Cockpit Mode */}
       {cockpitAircraft && (
         <CockpitHUD
-          aircraft={cockpitAircraft}
+          aircraft={routedPlane ?? cockpitAircraft}
           allAircraft={aircraft}
           cloudEstimate={cockpitCloudEstimate}
           onExitCockpit={handleExitCockpit}
