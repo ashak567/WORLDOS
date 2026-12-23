@@ -136,9 +136,12 @@ async function viewer(){
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);buffer(bytes)
   function attr(i,n,type,off,step=28){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,i===2,step,off)}
   attr(0,3,gl.FLOAT,0);attr(1,4,gl.BYTE,12);attr(2,4,gl.UNSIGNED_BYTE,16);attr(3,2,gl.FLOAT,20)
-  const update=()=>{const offsets=name==='seat'?Object.values(layout):[[0,0,0]]
+  const instances=gl.createBuffer()
+  const update=()=>{
+  gl.bindBuffer(gl.ARRAY_BUFFER,instances)
+  const offsets=name==='seat'?Object.values(layout):[[0,0,0]]
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(offsets.flat()),gl.DYNAMIC_DRAW)}
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());update();if(name==='seat')refreshRows=update;attr(4,3,gl.FLOAT,0,12);gl.vertexAttribDivisor(4,1)
+  update();if(name==='seat')refreshRows=update;attr(4,3,gl.FLOAT,0,12);gl.vertexAttribDivisor(4,1)
   return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,bytes.byteLength/28,name==='seat'?Object.keys(layout).length:1)}
  }
  const image=new Image();image.src='/cabin/inflight.png'
@@ -165,14 +168,14 @@ function show(id){
  if(!draw){enter();return}
  const token=++revision;video.pause();video.hidden=true;canvas.hidden=false
  const [x,y,z]=id?layout[id]:[0,8,0]
- yaw=-x*.2;pitch=id?-.13:-.04
+ yaw=-x*.10;pitch=id?-.13:-.04
  $('#mode').textContent=id?'SEAT '+id+'   /   DRAG TO LOOK AROUND':'AISLE   /   DRAG TO LOOK AROUND'
  if(!reduced)canvas.animate([{opacity:0},{opacity:1}],{duration:id?220:550})
  const start=performance.now()
  function step(now){
  if(token!==revision)return
  const a=reduced?1:Math.min(1,Math.max(0,(now-start)/(id?450:3500)))
- eye=[x,y-(id ? .025 : 0)+(id ? .045 : 2.6)*(1-a)**3,id?z+1.12:.61+.11*(1-a)]
+ eye=[x,y-(id ? .025 : 0)+(id ? .045 : 2.6)*(1-a)**3,id?z+1.19:.61+.11*(1-a)]
  draw();if(a<1)requestAnimationFrame(step)
  }
  step(start)
