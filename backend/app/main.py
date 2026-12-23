@@ -171,6 +171,7 @@ from .snapshots import SnapshotCatalog, SnapshotManager
 from .storage import WorldRepository
 from .transit import fetch_transit_infrastructure, realtime_feed_catalog, refresh_transit_feeds, transit_enabled
 from .ingestion.adsb_lol import fetch_adsb_lol_aircraft
+from .planedata import fetch_planedata
 from .ingestion.clouds import get_cached_cloud_frames, get_cached_cloud_image_png, warm_cloud_cache
 from .ingestion.maritime import fetch_digitraffic_marine_vessels
 from .transport_journey import resolve_transport_journey
@@ -1368,6 +1369,13 @@ def _enrich_aircraft_payload(rec: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         logger.debug("Failed to resolve route for aircraft %s: %s", callsign or icao24, exc)
 
+    return _classify_aircraft(rec)
+
+
+def _classify_aircraft(rec: dict[str, Any]) -> dict[str, Any]:
+    attr = rec["attributes"]
+    callsign = attr.get("callsign") or rec.get("canonical_name")
+    baro_altitude = attr.get("baro_altitude") or rec.get("value")
     # 3-Way Classification: Military, Commercial, Private / General Aviation
     cs = str(callsign or "").strip().upper()
     mil_prefixes = (
@@ -1396,7 +1404,7 @@ def _enrich_aircraft_payload(rec: dict[str, Any]) -> dict[str, Any]:
     return rec
 
 
-def _aircraft_record_to_api(r: AircraftStateRecord, truth_class: str = "OBSERVED") -> dict[str, Any]:
+def _aircraft_record_to_api(r: AircraftStateRecord, truth_class: str = "OBSERVED", *, attribution: str = "", reported_type: str | None = None) -> dict[str, Any]:
     time_str = r.observation_time.isoformat()
     obs_id = str(stable_id("observation", "aircraft", r.icao24, time_str))
     entity_id = str(stable_id("entity", "aircraft", r.icao24))
@@ -1434,7 +1442,22 @@ def _aircraft_record_to_api(r: AircraftStateRecord, truth_class: str = "OBSERVED
             "position_source": r.position_source,
         },
     }
-    return _enrich_aircraft_payload(base)
+    if attribution:
+        base["source_slug"] = "planedata"
+        base["source_name"] = "planedata.io · © The OpenSky Network"
+        base["attributes"]["attribution"] = attribution
+        # Preserve the feed's type as unverified. Do not run thousands of ZIP lookups.
+        base["attributes"].update(
+            icao_type_designator=reported_type, icao_type_verified=False,
+            icao_type_status="COMMUNITY_UNVERIFIED" if reported_type else "UNKNOWN",
+            icao_type_truth_class="INFERRED" if reported_type else None,
+            icao_type_source="planedata.io" if reported_type else None,
+        )
+        # Do not infer routes by scoring every airport on every global refresh.
+        base["attributes"].update(departure_airport=None, destination_airport=None)
+        return _classify_aircraft(base)
+    # Only enrich sample rows that survive the viewport and limit filters.
+    return base if truth_class == "SIMULATED" else _enrich_aircraft_payload(base)
 
 
 def _vessel_record_to_api(r: Any) -> dict[str, Any]:
@@ -1487,6 +1510,9 @@ _aircraft_api_cache: dict[str, Any] = {
 }
 
 
+_aircraft_load_lock = threading.Lock()
+
+
 def _clear_aircraft_api_cache() -> None:
     with _aircraft_cache_lock:
         _aircraft_api_cache["records"] = None
@@ -1512,6 +1538,9 @@ def _filter_aircraft_dicts(
     max_lat: float | None,
     limit: int,
 ) -> list[dict[str, Any]]:
+    if records and records[0].get("source_slug") in ("planedata", "adsb-lol"):
+        now = datetime.now(UTC)
+        records = [r for r in records if (now - datetime.fromisoformat(r["observed_at"])).total_seconds() <= 300]
     if min_lon is not None and min_lat is not None and max_lon is not None and max_lat is not None:
         filtered: list[dict[str, Any]] = []
         for rec in records:
@@ -1523,8 +1552,11 @@ def _filter_aircraft_dicts(
                 filtered.append(rec)
                 if len(filtered) >= limit:
                     break
-        return filtered
-    return records[:limit]
+    else:
+        filtered = records[:limit]
+    if filtered and filtered[0].get("truth_class") == "SIMULATED":
+        return [_enrich_aircraft_payload({**r, "attributes": dict(r["attributes"])}) for r in filtered]
+    return filtered
 
 
 def _load_fresh_aircraft_from_db_or_live(timeout_sec: float = 3.5) -> tuple[list[dict[str, Any]] | None, str]:
@@ -1563,11 +1595,16 @@ def _load_fresh_aircraft_from_db_or_live(timeout_sec: float = 3.5) -> tuple[list
 
     try:
         adsb_rows = fetch_adsb_lol_aircraft(timeout_sec=max(4.0, float(timeout_sec)))
-        if adsb_rows:
-            return [_enrich_aircraft_payload(r) for r in adsb_rows], "observed"
+        fresh = [r for r in adsb_rows if -15 <= (now - datetime.fromisoformat(r["observed_at"])).total_seconds() <= 300]
+        if fresh:
+            return [_enrich_aircraft_payload(r) for r in fresh], "observed"
     except Exception as exc:
         logger.warning("Could not fetch live ADSB.lol fallback aircraft: %s", exc)
 
+    if os.getenv("WORLDOS_PLANEDATA", "true").lower() == "true":
+        states, credit = fetch_planedata()
+        if states:
+            return [_aircraft_record_to_api(r, attribution=credit, reported_type=kind) for r, kind in states], "observed"
     return None, "none"
 
 
@@ -1627,11 +1664,17 @@ def list_aircraft_states(
             _trigger_aircraft_cache_refresh()
             return _filter_aircraft_dicts(cached_records, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
 
-    # 2. Cold cache / expired: bounded fast DB or tight OpenSky check (never block 50s)
-    rows, kind = _load_fresh_aircraft_from_db_or_live(timeout_sec=3.5)
-    if rows:
-        _set_aircraft_api_cache(rows, kind)
-        return _filter_aircraft_dicts(rows, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
+    # Coalesce cold starts across clients so only one worker hits the providers.
+    with _aircraft_load_lock:
+        with _aircraft_cache_lock:
+            rows = _aircraft_api_cache["records"]
+            age = time.monotonic() - float(_aircraft_api_cache["fetched_at"])
+        if not rows or age >= 25:
+            rows, kind = _load_fresh_aircraft_from_db_or_live(timeout_sec=3.5)
+            if rows:
+                _set_aircraft_api_cache(rows, kind)
+        if rows:
+            return _filter_aircraft_dicts(rows, min_lon_f, min_lat_f, max_lon_f, max_lat_f, limit_v)
 
     # 3. Fast fallback to clearly-marked sample flight corridor while live refresh runs asynchronously
     sample_records = load_sample_aircraft()
