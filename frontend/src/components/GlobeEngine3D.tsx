@@ -2921,6 +2921,13 @@ export const GlobeEngine3D = React.memo(function GlobeEngine3D({
         },
       });
 
+      const transfer = (activeFlightPlan as InboundFlightPlan & {transfer?: InboundFlightPlan['origin_airport']}).transfer;
+      if (transfer) add('transfer', {
+        position: Cartesian3.fromDegrees(transfer.longitude, transfer.latitude, 500),
+        point: { pixelSize: 14, color: Color.ORANGE, outlineColor: Color.WHITE, outlineWidth: 2 },
+        label: { text: 'Change · '+transfer.iata+' · '+transfer.name, font: 'bold 12px sans-serif',
+          fillColor: Color.WHITE, showBackground: true, pixelOffset: new Cartesian2(0,-19) },
+      });
       // Flight Destination Airport Pin
       add('destination', {
         position: Cartesian3.fromDegrees(

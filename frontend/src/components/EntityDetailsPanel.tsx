@@ -986,7 +986,7 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
               )}
 
               {/* Origin & Destination Grid */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto minmax(0,1fr)', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
                 {/* Departure Airport */}
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38bdf8', fontSize: '10px', fontWeight: 700, letterSpacing: '0.05em' }}>
@@ -996,7 +996,10 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
                     {dep?.iata || dep?.icao || '—'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-normal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '125px' }} title={dep?.name}>
-                    {dep?.city || dep?.name || 'Unknown'}
+                    {dep?.city || 'Unknown'}
+                  </div>
+                  <div style={{fontSize:11, lineHeight:1.4, color:'#d7e6f1', whiteSpace:'normal', overflowWrap:'anywhere', margin:'4px 0'}}>
+                    {dep?.name || 'Airport unavailable'}
                   </div>
                   <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
                     {attr.departure_time_formatted || 'Time unavailable'}
@@ -1018,7 +1021,10 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
                     {dest?.iata || dest?.icao || '—'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-normal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '125px' }} title={dest?.name}>
-                    {dest?.city || dest?.name || 'Unknown'}
+                    {dest?.city || 'Unknown'}
+                  </div>
+                  <div style={{fontSize:11, lineHeight:1.4, color:'#d7e6f1', whiteSpace:'normal', overflowWrap:'anywhere', margin:'4px 0'}}>
+                    {dest?.name || 'Airport unavailable'}
                   </div>
                   <div style={{ fontSize: '10px', color: '#34d399', marginTop: '2px', fontWeight: 600 }}>
                     ETA: {attr.estimated_arrival_time_formatted || 'Unavailable'}

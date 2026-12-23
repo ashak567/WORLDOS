@@ -28,14 +28,16 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import {
-  FlightPlansResponse,
+
   InboundFlightPlan,
   RoadRouteResponse,
   RoadRouteStep,
-  fetchInboundFlightPlans,
+
   fetchRoadRoute,
   geocodeLocation,
 } from '../api';
+
+import { FlightConnections } from './FlightConnections';
 
 interface NavigationDeckProps {
   isOpen: boolean;
@@ -64,6 +66,7 @@ const DESTINATION_PRESETS = [
 
 const ORIGIN_PRESETS = [
   { code: 'ALL', label: 'Any Origin' },
+  { code: 'BLR', label: 'BLR (Bengaluru)' },
   { code: 'DEL', label: 'DEL (Delhi)' },
   { code: 'JFK', label: 'JFK (New York)' },
   { code: 'LHR', label: 'LHR (London)' },
@@ -75,6 +78,7 @@ const ORIGIN_PRESETS = [
 ];
 
 const DESTINATION_AIRPORT_PRESETS = [
+  { code: 'FUK', label: 'FUK (Fukuoka)' },
   { code: 'HND', label: 'HND (Tokyo)' },
   { code: 'CDG', label: 'CDG (Paris)' },
   { code: 'FCO', label: 'FCO (Rome)' },
@@ -185,10 +189,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
   // Flight Plan state
   const [flightOrigin, setFlightOrigin] = useState<string>('ALL');
   const [flightDestination, setFlightDestination] = useState<string>(initialDestination);
-  const [flightPlansResponse, setFlightPlansResponse] = useState<FlightPlansResponse | null>(null);
-  const [selectedCountryFilter, setSelectedCountryFilter] = useState<string>('ALL');
-  const [isFlightLoading, setIsFlightLoading] = useState<boolean>(false);
-  const [flightError, setFlightError] = useState<string | null>(null);
+  const [query,setQuery] = useState({from:'ALL',to:initialDestination});
 
   // Road Navigation state
   const defaultCity = DESTINATION_PRESETS[0];
@@ -246,30 +247,20 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
     }
   }, [initialDestination]);
 
-  // Load flight plans on mount or when destination changes
   useEffect(() => {
-    if (isOpen && flightDestination) {
-      handleLoadFlightPlans(flightDestination, flightOrigin);
-    }
-  }, [isOpen, flightDestination]);
+    if (initialDestination) setQuery({from:flightOrigin,to:initialDestination});
+  }, [initialDestination]);
 
-  const handleLoadFlightPlans = async (targetDest: string, targetOrig?: string) => {
-    setIsFlightLoading(true);
-    setFlightError(null);
-    const origVal = targetOrig !== undefined ? targetOrig : flightOrigin;
-    try {
-      const resp = await fetchInboundFlightPlans(targetDest, origVal);
-      setFlightPlansResponse(resp);
-      setSelectedCountryFilter('ALL');
-    } catch (err: any) {
-      setFlightError(err.message || 'Failed to fetch flight plans');
-    } finally {
-      setIsFlightLoading(false);
-    }
+  const handleLoadFlightPlans = (to:string, from:string) => {
+    setQuery({from:from.trim()||'ALL',to:to.trim()});
+    onSelectFlightPlan(null);
   };
 
   const handleSwapAirports = () => {
-    const curOrigin = flightOrigin && flightOrigin !== 'ALL' ? flightOrigin : 'DEL';
+    if (!flightOrigin.trim() || flightOrigin.toUpperCase()==='ALL') {
+      setFlightOrigin(flightDestination);setFlightDestination('');onSelectFlightPlan(null);return;
+    }
+    const curOrigin = flightOrigin;
     const curDest = flightDestination;
     setFlightOrigin(curDest);
     setFlightDestination(curOrigin);
@@ -409,9 +400,10 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
   const handleFlyToFlightArc = (flight: InboundFlightPlan) => {
     onSelectFlightPlan(flight);
     // Midpoint between origin and destination
-    const midLon = (flight.origin_airport.longitude + flight.destination_airport.longitude) / 2.0;
+    const delta = ((flight.destination_airport.longitude - flight.origin_airport.longitude + 540) % 360) - 180;
+    const midLon = (flight.origin_airport.longitude + delta/2 + 540) % 360 - 180;
     const midLat = (flight.origin_airport.latitude + flight.destination_airport.latitude) / 2.0;
-    onFlyToCoordinates([midLon, midLat], 4);
+    onFlyToCoordinates([midLon, midLat], flight.distance_km > 3500 ? 2 : 4);
   };
 
   const handleFlyToStep = (step: RoadRouteStep, index: number) => {
@@ -420,12 +412,6 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
   };
 
   if (!isOpen) return null;
-
-  // Filter flights by country if selected
-  const visibleFlights = (flightPlansResponse?.flights || []).filter((f) => {
-    if (selectedCountryFilter === 'ALL') return true;
-    return f.origin_country.toLowerCase() === selectedCountryFilter.toLowerCase();
-  });
 
   const getManeuverIcon = (type: string) => {
     switch (type) {
@@ -462,7 +448,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
           <div>
             <h2 className="navigation-deck-title">WORLD NAVIGATION &amp; TRANSIT</h2>
             <p className="navigation-deck-subtitle">
-              Inbound International Flight Plans • Short Road Route Navigation
+              Flight connections • Short Road Route Navigation
             </p>
           </div>
         </div>
@@ -482,7 +468,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
           onClick={() => setActiveTab('flights')}
         >
           <Plane size={15} />
-          <span>Inbound Flights ({flightPlansResponse?.total_inbound_flights || 0})</span>
+          <span>Find flights</span>
         </button>
         <button
           className={`nav-tab-btn ${activeTab === 'road' ? 'active' : ''}`}
@@ -516,6 +502,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
         <div className="navigation-tab-content">
           {/* Dual Origin & Destiny Selector */}
           <div className="nav-filter-section">
+            <button className="nav-quick-pill" onClick={()=>{setFlightOrigin('BLR');setFlightDestination('FUK');handleLoadFlightPlans('FUK','BLR');}}>Bengaluru → Fukuoka · Find connections</button>
             <div className="nav-dual-inputs-wrap">
               {/* Departure (Origin) Input */}
               <div className="nav-endpoint-block">
@@ -553,12 +540,12 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
                 </div>
               </div>
 
-              {/* Swap Origin & Destiny Button */}
+              {/* Swap the selected endpoints */}
               <div className="nav-swap-divider">
                 <button
                   className="nav-swap-btn"
                   onClick={handleSwapAirports}
-                  title="Swap Origin and Destiny Airports"
+                  title="Swap airports"
                 >
                   <ArrowLeftRight size={12} />
                   <span>⇄ Swap Origin &amp; Destiny</span>
@@ -568,7 +555,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
               {/* Arrival (Destiny) Input */}
               <div className="nav-endpoint-block">
                 <div className="nav-endpoint-header">
-                  <span className="nav-field-label">2. DESTINY AIRPORT (DESTINATION)</span>
+                  <span className="nav-field-label">2. DESTINATION AIRPORT</span>
                   <span className="text-[10px] text-emerald-400">Target Hub</span>
                 </div>
                 <div className="nav-input-row">
@@ -576,7 +563,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
                     <Search size={14} className="nav-input-icon" />
                     <input
                       type="text"
-                      placeholder="Destiny city or hub (e.g. Tokyo, HND, Paris, CDG)..."
+                      placeholder="City or airport (e.g. Fukuoka, FUK)"
                       value={flightDestination}
                       onChange={(e) => setFlightDestination(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleLoadFlightPlans(flightDestination, flightOrigin)}
@@ -586,9 +573,9 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
                   <button
                     className="nav-action-btn primary"
                     onClick={() => handleLoadFlightPlans(flightDestination, flightOrigin)}
-                    disabled={isFlightLoading}
+                    disabled={!flightDestination.trim()}
                   >
-                    {isFlightLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                    <Search size={14} />
                     <span>Find Flights</span>
                   </button>
                 </div>
@@ -608,46 +595,6 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
               </div>
             </div>
 
-            {/* Corridor or Inbound Summary */}
-            {flightPlansResponse && (
-              <div className="corridor-summary-banner">
-                <span className="corridor-summary-title">
-                  {flightOrigin && flightOrigin !== 'ALL'
-                    ? `FLIGHT CORRIDOR: ${flightPlansResponse.destination}`
-                    : `INBOUND TO ${flightPlansResponse.destination_airport.iata} (${flightPlansResponse.destination_airport.city})`}
-                </span>
-                <span className="text-cyan-400 font-semibold">
-                  {flightPlansResponse.total_inbound_flights}{' '}
-                  {flightOrigin && flightOrigin !== 'ALL' ? 'Options' : 'Global Inbound Routes'}
-                </span>
-              </div>
-            )}
-
-            {/* Country Filter Pills (shown when viewing All Origins) */}
-            {(!flightOrigin || flightOrigin === 'ALL') &&
-              flightPlansResponse &&
-              flightPlansResponse.origin_countries.length > 1 && (
-                <div className="origin-country-filter-wrap">
-                  <span className="filter-label">FROM COUNTRY:</span>
-                  <div className="country-pills-row">
-                    <button
-                      className={`country-pill ${selectedCountryFilter === 'ALL' ? 'active' : ''}`}
-                      onClick={() => setSelectedCountryFilter('ALL')}
-                    >
-                      All Countries ({flightPlansResponse.flights.length})
-                    </button>
-                    {flightPlansResponse.origin_countries.map((c) => (
-                      <button
-                        key={c}
-                        className={`country-pill ${selectedCountryFilter === c ? 'active' : ''}`}
-                        onClick={() => setSelectedCountryFilter(c)}
-                      >
-                        {c}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
           </div>
 
           {/* Active Flight Plan Banner */}
@@ -656,7 +603,7 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
               <div className="active-banner-info">
                 <Plane size={15} className="text-cyan-400" />
                 <span>
-                  Active on 3D Globe: <strong>{activeFlightPlan.flight_number}</strong> ({activeFlightPlan.airline})
+                  Route on globe: <strong>{activeFlightPlan.flight_number}</strong> ({activeFlightPlan.airline})
                 </span>
               </div>
               <button
@@ -669,97 +616,14 @@ export const NavigationDeck: React.FC<NavigationDeckProps> = ({
             </div>
           )}
 
-          {/* Error Message */}
-          {flightError && <div className="nav-error-banner">{flightError}</div>}
-
-          {/* Flights List */}
-          <div className="nav-cards-list">
-            {isFlightLoading ? (
-              <div className="nav-loading-state">
-                <Loader2 size={24} className="animate-spin text-cyan-400" />
-                <p>Analyzing global air routes into {flightDestination}...</p>
-              </div>
-            ) : visibleFlights.length === 0 ? (
-              <div className="nav-empty-state">
-                <Plane size={28} className="text-gray-500" />
-                <p>No inbound flights found for this filter.</p>
-              </div>
-            ) : (
-              visibleFlights.map((flight) => {
-                const isActive = activeFlightPlan?.flight_id === flight.flight_id;
-                return (
-                  <div
-                    key={flight.flight_id}
-                    className={`flight-plan-card ${isActive ? 'active-corridor' : ''}`}
-                  >
-                    <div className="flight-card-header">
-                      <div className="flight-airline-group">
-                        <span className="airline-badge">{flight.airline_code}</span>
-                        <div>
-                          <strong className="flight-number">{flight.flight_number}</strong>
-                          <span className="flight-airline-name">{flight.airline}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className={flight.is_direct ? 'flight-direct-badge' : 'flight-connecting-badge'}>
-                          {flight.is_direct ? 'DIRECT' : '1-STOP'}
-                        </span>
-                        <span className="flight-frequency-badge">{flight.frequency}</span>
-                      </div>
-                    </div>
-
-                    {/* Origin to Destination Flow */}
-                    <div className="flight-route-flow">
-                      <div className="flow-airport">
-                        <span className="flow-iata">{flight.origin_airport.iata}</span>
-                        <span className="flow-city">{flight.origin_city}</span>
-                        <span className="flow-country">{flight.origin_country}</span>
-                      </div>
-
-                      <div className="flow-middle">
-                        <span className="flow-duration">{flight.duration_formatted}</span>
-                        <div className="flow-line">
-                          <Plane size={12} className="flow-plane-icon" />
-                        </div>
-                        <span className="flow-dist">{flight.distance_km.toLocaleString()} km</span>
-                      </div>
-
-                      <div className="flow-airport text-right">
-                        <span className="flow-iata text-emerald-400">
-                          {flight.destination_airport.iata}
-                        </span>
-                        <span className="flow-city">{flight.destination_city}</span>
-                        <span className="flow-country">{flight.destination_airport.country}</span>
-                      </div>
-                    </div>
-
-                    {/* Flight Specs & Schedule */}
-                    <div className="flight-specs-row">
-                      <div className="flight-spec-item">
-                        <span className="spec-label">AIRCRAFT:</span>
-                        <span className="spec-val">{flight.aircraft_type}</span>
-                      </div>
-                      <div className="flight-spec-item">
-                        <span className="spec-label">SCHEDULE:</span>
-                        <span className="spec-val">{flight.departure_time_schedule}</span>
-                      </div>
-                    </div>
-
-                    {/* Action */}
-                    <div className="flight-card-footer">
-                      <button
-                        className={`flight-view-globe-btn ${isActive ? 'active' : ''}`}
-                        onClick={() => handleFlyToFlightArc(flight)}
-                      >
-                        <Globe2 size={14} />
-                        <span>{isActive ? 'Showing on 3D Globe' : 'Show 3D Flight Corridor'}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+          {query.from.toUpperCase()===(flightOrigin.trim()||'ALL').toUpperCase() && query.to===flightDestination.trim() ?
+            <FlightConnections road={(a,b)=>{
+              const start:[number,number]=[a.longitude,a.latitude],end:[number,number]=[b.longitude,b.latitude];
+              setOriginName(a.name);setDestName(b.name);setOriginCoords(start);setDestCoords(end);
+              setActiveTab('road');void handleCalculateRoadRoute(start,end,a.name,b.name);
+            }} query={query} show={handleFlyToFlightArc} choose={(from,to)=>{
+              setFlightOrigin(from);setFlightDestination(to);handleLoadFlightPlans(to,from);
+            }}/> : <div className="nav-empty-state">Select Find Flights to search this route.</div>}
         </div>
       )}
 
