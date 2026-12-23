@@ -322,7 +322,7 @@ export default function App() {
 
   useEffect(() => {
     const refreshSnapshotHealth = () => {
-      setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraft.map((a) => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying OpenSky and ADSB.lol automatically.', aircraft.map((a) => a.truth_class), aircraft.map((a) => a.source_name)));
+      setLayers((prev) => withSnapshotFeedHealth(prev, 'aircraft-states', aircraft.map((a) => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying the aircraft feeds automatically.', aircraft.map((a) => a.truth_class), aircraft.map((a) => a.source_name)));
       setLayers((prev) => withSnapshotFeedHealth(prev, 'maritime-vessels', vessels.map((v) => v.observed_at), 10 * 60_000, 'No current AIS observations. Retrying automatically.', vessels.map((v) => v.truth_class), vessels.map((v) => v.source_name)));
     };
     const interval = setInterval(refreshSnapshotHealth, 60_000);
@@ -592,7 +592,7 @@ export default function App() {
     if (signal.aborted) return;
     setAircraft(prev => (regionalBbox ? mergeSnapshots(prev, rows) : rows));
     if (rows.length > 0 || !regionalBbox) {
-      setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying OpenSky and ADSB.lol automatically.', rows.map(a => a.truth_class), rows.map(a => a.source_name)));
+      setLayers(prev => withSnapshotFeedHealth(prev, 'aircraft-states', rows.map(a => a.observed_at), 5 * 60_000, 'No current aircraft observations. Retrying the aircraft feeds automatically.', rows.map(a => a.truth_class), rows.map(a => a.source_name)));
     }
   });
   useAdaptivePolling(vesselsOn, regionalScope, regionalBbox ? 30_000 : 45_000, async signal => {
