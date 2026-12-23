@@ -1,0 +1,18 @@
+.fc-results{padding:12px;display:grid;gap:10px;line-height:1.5;font-size:13px;color:#dce9f4;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.fc-results small,.fc-results p{color:#a4b6c8;font-size:12px;margin:4px 0}
+.fc-results button,.fc-results select,.fc-results input{font:inherit;background:#0e1d2b;border:1px solid #35495b;color:#dbeefa;border-radius:6px;padding:8px;cursor:pointer;max-width:100%}
+.fc-results button:hover,.fc-results button[aria-pressed=true]{color:#62fff0;background:#07353d;border-color:#1ccac4}
+.fc-results a,.fc-results summary,.fc-status{color:#57e0d8;cursor:pointer}
+.fc-results summary{padding:6px 0;font-size:12px}
+.fc-results details button{display:block;width:100%;margin:5px 0;text-align:left}
+.fc-results input{color-scheme:dark;cursor:text}
+.fc-results label{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fc-options{display:flex;flex-wrap:wrap;gap:6px;max-height:160px;overflow:auto}
+.fc-options button{font-size:12px;flex:auto;text-align:left}
+.fc-leg{border:1px solid #283e52;border-radius:9px;padding:12px;background:#09131fe6}
+.fc-leg>span{font-size:10px;color:#7cc6fb;letter-spacing:.12em;font-weight:700}
+.airport-activity{font-size:12px;color:#adc2d7}
+.airport-activity strong{display:block;font-size:14px;color:white;margin:4px 0}
+.airport-activity input{width:100%;margin:5px 0}
+.fc-transfer{border-top:1px solid #283e52;padding-top:9px;margin-top:6px}
+.navigation-tab-content:has(.fc-results) > *{flex-shrink:0}
