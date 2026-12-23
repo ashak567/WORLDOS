@@ -468,7 +468,8 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
     const icao = attr.icao24 || data.icao24 || data.entity_id;
     const callsign = attr.callsign || data.callsign;
     title = callsign ? `Flight ${callsign}` : `Aircraft ${icao}`;
-    categoryTag = attr.is_international ? 'AVIATION · INTERNATIONAL FLIGHT' : 'AVIATION · DOMESTIC FLIGHT';
+    categoryTag = attr.is_international == null ? 'AVIATION · FLIGHT' :
+      attr.is_international ? 'AVIATION · INTERNATIONAL FLIGHT' : 'AVIATION · DOMESTIC FLIGHT';
     truthClass = (data.truth_class as TruthClass) || 'OBSERVED';
     timestamp = data.observed_at || data.starts_at;
     sourceName = data.source_name || data.source_slug || 'OpenSky Network';
@@ -524,16 +525,16 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
       'Aircraft Type (ICAO)': typeDisplay,
       'Airframe Registration': attr.icao_type_registration || undefined,
       'Type Attribution': attr.icao_type_source || undefined,
-      'Departure Airport': depAirport ? `${depAirport.iata || depAirport.icao} · ${depAirport.name} (${depAirport.city}, ${depAirport.country})` : undefined,
+      'Departure Airport': depAirport ? [depAirport.iata || depAirport.icao, depAirport.name, depAirport.city, depAirport.country].filter(Boolean).join(' · ') : undefined,
       'Departure Time': attr.departure_time_formatted || (attr.departure_time ? `${new Date(attr.departure_time).toUTCString()}` : undefined),
-      'Destination Airport': destAirport ? `${destAirport.iata || destAirport.icao} · ${destAirport.name} (${destAirport.city}, ${destAirport.country})` : undefined,
+      'Destination Airport': destAirport ? [destAirport.iata || destAirport.icao, destAirport.name, destAirport.city, destAirport.country].filter(Boolean).join(' · ') : undefined,
       'Estimated Arrival (ETA)': attr.estimated_arrival_time_formatted || (attr.estimated_arrival_time ? `${new Date(attr.estimated_arrival_time).toUTCString()}` : undefined),
       'Flight Progress': attr.flight_progress_pct !== undefined ? `${attr.flight_progress_pct}% Completed (${attr.flight_phase || 'En Route'})` : undefined,
       'Route Distance': attr.total_distance_km ? `${attr.distance_flown_km?.toLocaleString()} km flown · ${attr.remaining_distance_km?.toLocaleString()} km remaining (Total: ${attr.total_distance_km?.toLocaleString()} km)` : undefined,
       'Airline Operator': attr.airline || undefined,
       'ICAO 24-bit Hex': icao ? String(icao).toUpperCase() : undefined,
       'Callsign / Flight': callsign || undefined,
-      'Flight Category': attr.is_international ? 'International (Cross-Border / Long-Haul)' : 'Domestic (Within Country Airspace)',
+      'Flight Category': attr.is_international == null ? undefined : attr.is_international ? 'International' : 'Domestic',
       'Country of Registry': attr.origin_country || undefined,
       'Coordinates': typeof lat === 'number' && typeof lon === 'number' ? `[${lat.toFixed(4)}°, ${lon.toFixed(4)}°]` : undefined,
       'Barometric Altitude': typeof baroAlt === 'number' ? `${baroAlt.toLocaleString()} m (${Math.round(baroAlt * 3.28084).toLocaleString()} ft)` : undefined,
@@ -939,11 +940,25 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
         )}
 
         {/* Flight Route, Airports & Schedule Card */}
-        {type === 'aircraft' && (data?.attributes?.departure_airport || data?.attributes?.destination_airport) && (() => {
+        {type === 'aircraft' && data?.attributes?.route_status && data.attributes.route_status !== 'available' && (
+          <section className="details-section" role="status">
+            <h3 className="details-section-title">Flight route &amp; ETA</h3>
+            <div style={{ fontSize: 12, color: '#adc5d7' }}>
+              {data.attributes.route_status === 'loading' ? 'Checking the current flight…' :
+                'No matching current route available. Position tracking remains active.'}
+            </div>
+          </section>
+        )}
+        {type === 'aircraft' && (data?.attributes?.departure_airport || data?.attributes?.destination_airport || data?.attributes?.departure_time) && (() => {
           const attr = data.attributes || {};
           const dep = attr.departure_airport;
           const dest = attr.destination_airport;
-          const progress = attr.flight_progress_pct ?? 50;
+          const progress = attr.flight_progress_pct;
+          const method = (how: string) => ({
+            ground: 'Ground observation', climb: 'Climb observation', approach: 'Approach observation',
+            schedule: 'Scheduled', history: 'Expected from past flights', manual: 'Manually assigned',
+          } as Record<string, string>)[how] || 'Reported';
+          const expected = dest && ['history', 'schedule', 'manual'].includes(dest.how);
           return (
             <section
               className="details-section flight-route-card"
@@ -957,7 +972,7 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
                 <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--cy)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Plane size={13} /> FLIGHT ROUTE &amp; SCHEDULE
+                  <Plane size={13} /> FLIGHT ROUTE &amp; ETA
                 </span>
                 <span style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '4px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 600 }}>
                   {attr.flight_phase || (attr.on_ground ? 'ON GROUND' : 'AIRBORNE')}
@@ -975,43 +990,51 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
                 {/* Departure Airport */}
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38bdf8', fontSize: '10px', fontWeight: 700, letterSpacing: '0.05em' }}>
-                    <PlaneTakeoff size={12} /> DEPARTED
+                    <PlaneTakeoff size={12} /> ORIGIN
                   </div>
                   <div style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc', letterSpacing: '0.05em', lineHeight: 1.2 }}>
-                    {dep?.iata || dep?.icao || 'DEP'}
+                    {dep?.iata || dep?.icao || '—'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-normal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '125px' }} title={dep?.name}>
-                    {dep?.city || dep?.name || 'Origin Airport'}
+                    {dep?.city || dep?.name || 'Unknown'}
                   </div>
                   <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '2px' }}>
-                    {attr.departure_time_formatted || 'Departed'}
+                    {attr.departure_time_formatted || 'Time unavailable'}
                   </div>
                 </div>
 
                 {/* Arrow & Progress */}
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>
                   <ArrowRight size={16} color="#38bdf8" />
-                  <span style={{ fontSize: '9px', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>{progress}%</span>
+                  {progress != null && <span style={{ fontSize: '10px', color: '#adc5d7', marginTop: '2px', fontWeight: 600 }}>{progress}%</span>}
                 </div>
 
                 {/* Destination Airport */}
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px', color: '#10b981', fontSize: '10px', fontWeight: 700, letterSpacing: '0.05em' }}>
-                    DESTINATION <PlaneLanding size={12} />
+                    {expected ? 'EXPECTED' : 'DESTINATION'} <PlaneLanding size={12} />
                   </div>
                   <div style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc', letterSpacing: '0.05em', lineHeight: 1.2 }}>
-                    {dest?.iata || dest?.icao || 'ARR'}
+                    {dest?.iata || dest?.icao || '—'}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-normal)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '125px' }} title={dest?.name}>
-                    {dest?.city || dest?.name || 'Destination Airport'}
+                    {dest?.city || dest?.name || 'Unknown'}
                   </div>
                   <div style={{ fontSize: '10px', color: '#34d399', marginTop: '2px', fontWeight: 600 }}>
-                    ETA: {attr.estimated_arrival_time_formatted || 'En Route'}
+                    ETA: {attr.estimated_arrival_time_formatted || 'Unavailable'}
                   </div>
                 </div>
               </div>
 
-              {/* Progress Bar */}
+              {attr.route_status && (
+                <div style={{ fontSize: 11, color: '#adc5d7', lineHeight: 1.5, marginBottom: 8 }}>
+                  {dep && <div>Origin · {method(dep.how)}</div>}
+                  {dest && <div>Destination · {method(dest.how)}</div>}
+                  {attr.eta_method && <div>ETA based on {attr.eta_method === 'blend' ? 'speed and flight history' : attr.eta_method === 'history' ? 'flight history' : 'current speed'}</div>}
+                  <div>Route data · planedata.io</div>
+                </div>
+              )}
+              {progress != null && (
               <div style={{ width: '100%', height: '5px', background: 'rgba(255, 255, 255, 0.08)', borderRadius: '3px', overflow: 'hidden', marginBottom: '8px' }}>
                 <div
                   style={{
@@ -1024,10 +1047,11 @@ export const EntityDetailsPanel: React.FC<EntityDetailsPanelProps> = ({
                 />
               </div>
 
+              )}
               {/* Flight Distance Metrics */}
               {(attr.distance_flown_km !== undefined || attr.remaining_distance_km !== undefined) && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#64748b' }}>
-                  <span>{attr.distance_flown_km !== undefined ? `${attr.distance_flown_km.toLocaleString()} km flown` : 'Departed'}</span>
+                  <span>{attr.distance_flown_km !== undefined ? `${attr.distance_flown_km.toLocaleString()} km flown` : ''}</span>
                   <span>{attr.remaining_distance_km !== undefined ? `${attr.remaining_distance_km.toLocaleString()} km remaining` : ''}</span>
                 </div>
               )}
