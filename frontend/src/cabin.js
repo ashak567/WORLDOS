@@ -1,6 +1,70 @@
 const $=q=>document.querySelector(q)
 const video=$('video'), canvas=$('canvas'), reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
 let layout,draw,seat='',yaw=0,pitch=-.12,eye=[0,8,.56],revision=0,available=null
+const cabins={
+ Economy:{letters:'ABC DEF',rows:30,width:1,centres:[],tone:[.12,.24,.34]},
+ Business:{letters:'AC DF',rows:20,width:1.34,centres:[1.25,.56,-.56,-1.25],tone:[.34,.17,.115]},
+ First:{letters:'A F',rows:13,width:1.62,centres:[.98,-.98],tone:[.46,.33,.21]}
+}
+let original,active='Economy',refreshRows,loading
+const panel=$('aside'), classLabel=panel.querySelector('small')
+const tabs=document.createElement('nav')
+tabs.setAttribute('aria-label','Concept cabin class')
+classLabel.before(tabs)
+for(const name of Object.keys(cabins)){
+ const tab=document.createElement('button')
+ tab.textContent=name
+ tab.onclick=()=>{if(active!==name){configure(name);enter()}}
+ tabs.append(tab)
+}
+const enterButton=document.createElement('button')
+enterButton.className='action';enterButton.textContent='Explore seats  →'
+$('footer').prepend(enterButton)
+enterButton.onclick=()=>enter()
+function configure(name){
+ active=name;seat=''
+ const {letters,rows,centres}=cabins[name]
+ layout={}
+ classLabel.textContent=name.toUpperCase()+' CONCEPT  /  '+letters.split(' ').map(l=>l.length).join(' + ')
+ for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.textContent===name))
+ $('#choice').textContent='Choose a seat'
+ $('#hint').textContent='Illustrative layout only. No live availability.'
+ $('#map').replaceChildren()
+ for(let i=1;i<=rows;i++){
+  const row=document.createElement('div')
+  row.className='row'
+  row.style.setProperty('--count',(letters.length-1)/2)
+  let j=0
+  for(const letter of letters){
+   if(letter===' '){row.append(String(i));continue}
+   const id=i+letter,b=document.createElement('button')
+   layout[id]=name==='Economy'?original[id]:[centres[j++],-12.1158+19.62333*(i-1)/(rows-1),-.83]
+   b.textContent=letter;b.dataset.seat=id;b.setAttribute('aria-label','Seat '+id)
+   b.setAttribute('aria-pressed','false');b.disabled=!!available&&!available.totals[id]
+   b.onclick=()=>select(id);row.append(b)
+  }
+  $('#map').append(row)
+ }
+ $('#map').scrollTop=0
+ refreshRows?.()
+}
+async function enter(){
+ document.body.classList.add('inside')
+ video.pause()
+ $('#mode').textContent='LOADING CABIN'
+ const token=++revision
+ try{
+  original??=await layoutReady
+  if(!layout)configure(active)
+  loading??=viewer()
+  await loading
+  if(token===revision)show(seat)
+ }catch(e){
+  loading=null
+  if(token===revision)$('#mode').textContent='3D unavailable · Retry with Aisle'
+  console.error(e)
+ }
+}
 async function viewer(){
  const gl=canvas.getContext('webgl2',{antialias:true})
  if(!gl)throw Error('WebGL 2 required')
@@ -17,22 +81,51 @@ async function viewer(){
  layout(location=3) in vec2 uv;
  layout(location=4) in vec3 offset;
  uniform vec3 eye; uniform vec3 angle;
- out vec3 tint;out vec2 coord;out float flag;
+ uniform float widthScale; out vec3 world,normal; out float isSeat; out vec3 tint;out vec2 coord;out float flag;
  void main(){
- vec3 v=pos+offset-eye;
+ world=pos+offset;
+ if(offset.z<-.5){
+  world.x=offset.x+pos.x*widthScale;
+  world.y+=.022*max(widthScale-1.,0.)*smoothstep(.65,1.15,pos.z);
+ }
+ vec3 v=world-eye;
  float y=angle.x,p=angle.y;
  vec3 f=vec3(sin(y)*cos(p),-cos(y)*cos(p),sin(p)),r=vec3(-cos(y),-sin(y),0);
  float depth=dot(f,v);
  gl_Position=vec4(dot(r,v)*angle.z,dot(cross(r,f),v)*1.43,depth*1.001-.04,depth);
  vec3 n=norm.xyz/127.;
- float intensity=.69+.31*abs(dot(n,normalize(vec3(.45,.43,1.))))+.1*n.z;
- tint=color.rgb*intensity*vec3(1.04,1.,.97);
+ normal=n;isSeat=step(.5,-offset.z);tint=color.rgb;
  flag=norm.w;coord=uv;
  }`)
  shader(gl.FRAGMENT_SHADER,`
  precision highp float;
  in vec3 tint;in vec2 coord;in float flag;uniform sampler2D art;out vec4 pixel;
- void main(){pixel=flag>.5?(flag>1.5?vec4(1.,.95,.8,1.):texture(art,coord)):vec4(tint,1.);}`)
+ in vec3 world,normal;
+ in float isSeat;
+ uniform vec3 eye,leather;
+ float noise(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711,.00584))));}
+ void main(){
+ if(flag>.5){pixel=flag>.5?(flag>1.5?vec4(1.,.95,.8,1.):texture(art,coord)):vec4(tint,1.);return;}
+ vec3 n=normalize(normal),v=normalize(eye-world);
+ if(dot(n,v)<0.)n=-n;
+ vec3 base=tint;
+ bool cloth=isSeat>.5&&tint.g>.48&&tint.r<.2;
+ if(cloth)base=leather;
+ if(isSeat>.5&&tint.b<.42&&!cloth)base*=vec3(.74,.69,.72);
+ vec3 side=normalize(vec3(world.x<0.?-1.:1.,.26,.38));
+ float windowLight=pow(abs(world.x)/1.9,2.)*(.72+.28*cos(world.y*8.95));
+ float sky=max(dot(side,n),0.)*windowLight;
+ float top=.5+.5*n.z;
+ float bounce=smoothstep(-.85,.45,world.z);
+ float sheen=pow(1.-max(dot(v,n),0.),4.);
+ float spec=pow(max(dot(n,normalize(side+v)),0.),cloth?14.:38.);
+ vec3 light=vec3(.48,.46,.45)+top*vec3(.36,.34,.32)+vec3(.18,.17,.16)*bounce
+  +vec3(.42,.51,.61)*sky;
+ float grain=noise(gl_FragCoord.xy)-.5;
+ vec3 rgb=base*light+spec*windowLight*.15+sheen*.055;
+ rgb+=grain*(cloth?.066:.012);
+ pixel=vec4(rgb,1.);
+ }`)
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
  gl.useProgram(program);gl.enable(gl.DEPTH_TEST);gl.clearColor(.67,.85,.96,1)
  function buffer(data){gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)}
@@ -43,16 +136,19 @@ async function viewer(){
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);buffer(bytes)
   function attr(i,n,type,off,step=28){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,type,i===2,step,off)}
   attr(0,3,gl.FLOAT,0);attr(1,4,gl.BYTE,12);attr(2,4,gl.UNSIGNED_BYTE,16);attr(3,2,gl.FLOAT,20)
-  const offsets=name==='seat'?Object.values(layout):[[0,0,0]]
-  buffer(new Float32Array(offsets.flat()));attr(4,3,gl.FLOAT,0,12);gl.vertexAttribDivisor(4,1)
-  return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,bytes.byteLength/28,offsets.length)}
+  const update=()=>{const offsets=name==='seat'?Object.values(layout):[[0,0,0]]
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(offsets.flat()),gl.DYNAMIC_DRAW)}
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());update();if(name==='seat')refreshRows=update;attr(4,3,gl.FLOAT,0,12);gl.vertexAttribDivisor(4,1)
+  return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,bytes.byteLength/28,name==='seat'?Object.keys(layout).length:1)}
  }
  const image=new Image();image.src='/cabin/inflight.png'
  const [shell,rows]=await Promise.all([mesh('shell'),mesh('seat'),image.decode()])
  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D)
  const origin=gl.getUniformLocation(program,'eye'),angles=gl.getUniformLocation(program,'angle')
+ const scale=gl.getUniformLocation(program,'widthScale'),tone=gl.getUniformLocation(program,'leather')
  draw=()=>{
+ gl.uniform1f(scale,cabins[active].width);gl.uniform3fv(tone,cabins[active].tone)
  if(canvas.hidden)return
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,1.5,1600/w)
  if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}
@@ -62,11 +158,11 @@ async function viewer(){
  new ResizeObserver(draw).observe(canvas)
 }
 function fly(){
- revision++;canvas.hidden=true;video.hidden=false;video.currentTime=0;video.play().catch(()=>{})
+ document.body.classList.remove("inside");revision++;canvas.hidden=true;video.hidden=false;video.currentTime=0;video.play().catch(()=>{})
  $('#mode').textContent='IN FLIGHT'
 }
 function show(id){
- if(!draw){$('#mode').textContent='LOADING CABIN';return}
+ if(!draw){enter();return}
  const token=++revision;video.pause();video.hidden=true;canvas.hidden=false
  const [x,y,z]=id?layout[id]:[0,8,0]
  yaw=-x*.2;pitch=id?-.13:-.04
@@ -85,7 +181,7 @@ function select(id){
  seat=id
  for(const b of document.querySelectorAll('[data-seat]'))b.setAttribute('aria-pressed',String(b.dataset.seat===id))
  const type='AF'.includes(id.at(-1))?'Window':'CD'.includes(id.at(-1))?'Aisle':'Middle'
- $('#choice').textContent=id+' · '+type
+ $('#choice').textContent=id+' · '+(active==='First'?'Window + aisle':type)
  $('#hint').textContent=available?'Test selection only. Open Review test flight to continue.':'Preview only. This seat is not reserved.'
  show(id)
 }
@@ -101,24 +197,12 @@ $('#fly').onclick=fly
 $('#aisle').onclick=()=>show('')
 $('#reset').onclick=()=>show(seat)
 $('#look').onclick=()=>{if(draw){show(seat);yaw=eye[0]<0?-1.57:1.57;pitch=0;draw()}}
-video.onended=()=>show('')
+video.loop=true
+const layoutReady=fetch('/cabin/layout.json').then(r=>r.json())
+layoutReady.catch(()=>{})
 if(!reduced)fly()
-async function start(){
- layout=await (await fetch('/cabin/layout.json')).json()
- for(let i=1;i<=30;i++){
-  const row=document.createElement('div');row.className='row'
-  for(const letter of 'ABC DEF'){
-   if(letter===' '){row.append(String(i));continue}
-   const b=document.createElement('button'),id=i+letter
-   b.textContent=letter;b.dataset.seat=id;b.setAttribute('aria-label','Seat '+id);b.onclick=()=>select(id);row.append(b)
-  }
-  $('#map').append(row)
- }
- await viewer()
- if(seat||video.ended||video.error||reduced||video.paused)show(seat)
-}
-video.onerror=()=>{if(draw)show(seat)}
-start().catch(e=>{console.error(e);$('#mode').textContent='3D unavailable · WebGL 2 required';video.poster='/cabin/View-1.png';video.load()})
+else $('#mode').textContent='CABIN EXPLORER'
+video.onerror=()=>{$('#mode').textContent='CABIN EXPLORER'}
 
 const modal=$('dialog'), result=$('#result'), form=$('form')
 let offer, busy=false
@@ -140,6 +224,7 @@ async function request(path,body,done){
 }
 function clearOffer(){
  available=null;offer=null
+ for(const b of tabs.children)b.disabled=false
  document.querySelectorAll('[data-seat]').forEach(b=>b.disabled=false)
  $('#hint').textContent='Explore a concept cabin. No live availability.'
  $('#test').textContent='Test booking ↗'
@@ -161,7 +246,7 @@ function review(){
  button('Choose a test seat',()=>modal.close())
  button('Clear test flight',()=>{clearOffer();result.replaceChildren()})
 }
-$('#test').onclick=()=>{review();modal.showModal()}
+$('#test').onclick=()=>{if(!layout)enter();review();modal.showModal()}
 $('#close').onclick=()=>modal.close()
 form.onsubmit=e=>{
  e.preventDefault();if(busy)return
@@ -174,6 +259,9 @@ form.onsubmit=e=>{
    request('seats',{offer:f.id},data=>{
     if(!Object.keys(data.totals).length){result.textContent='No compatible test seats. Try another flight.';return}
     available=data;offer=f
+    if(active!=='Economy'||!layout){if(!original){clearOffer();result.textContent='Open Explore seats first.';return}configure('Economy')}
+    for(const b of tabs.children)b.disabled=b.textContent!=='Economy'
+    if(!document.body.classList.contains('inside'))enter()
     document.querySelectorAll('[data-seat]').forEach(b=>b.disabled=!data.totals[b.dataset.seat])
     $('#test').textContent='Review test flight'
     $('#hint').textContent='Test flight · Select a highlighted seat, then review. Only matching seat numbers are shown.'
