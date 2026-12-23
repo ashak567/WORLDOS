@@ -225,6 +225,11 @@ export const LayerDock: React.FC<LayerDockProps> = ({
                     </button>
                   </div>
 
+                  {layer.id === 'aircraft-states' && layer.enabled && layer.source.startsWith('planedata.io') && (
+                    <div style={{padding:'2px 14px',fontSize:'11px',color:'#adc5d7'}}>
+                      <a href="https://planedata.io/docs/api" target="_blank" rel="noreferrer" style={{color:'var(--cy)'}}>planedata.io feeders</a> · © The OpenSky Network
+                    </div>
+                  )}
                   <div className="layer-item-meta">
                     <span className="layer-source" title={layer.source}>
                       {layer.source}
