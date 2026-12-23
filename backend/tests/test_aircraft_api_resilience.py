@@ -134,6 +134,7 @@ class TestAircraftApiResilience(unittest.TestCase):
             patch("app.main.get_opensky_settings", return_value=mock_settings),
             patch("app.main.fetch_aircraft_states", side_effect=OpenSkyConnectionError("timed out")),
             patch("app.main.fetch_adsb_lol_aircraft", return_value=[]),
+            patch("app.main.fetch_planedata", return_value=([], "")),
         ):
             mock_repo_cls.return_value.aircraft_states.side_effect = RuntimeError("statement timeout")
             t0 = time.perf_counter()
@@ -150,7 +151,7 @@ class TestAircraftApiResilience(unittest.TestCase):
         mock_settings = MagicMock()
         mock_settings.is_configured = True
         sample_payload = {
-            "now": 1765872000000,
+            "now": int(time.time() * 1000),
             "ac": [
                 {
                     "hex": "800456",
