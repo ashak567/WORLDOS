@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -33,6 +34,7 @@ _REGIONAL_HUBS: tuple[tuple[str, float, float, int], ...] = (
 )
 
 _lock = threading.Lock()
+_refresh = threading.Lock()
 _cached_rows: list[dict[str, Any]] | None = None
 _cached_at_mono: float = 0.0
 _cooldown_until_mono: float = 0.0
@@ -210,6 +212,9 @@ def _fetch_endpoint(endpoint_path: str, timeout_sec: float) -> tuple[list[dict[s
         },
         method="GET",
     )
+    api_key = os.getenv("ADSB_LOL_API_KEY", "").strip()
+    if api_key:
+        req.add_unredirected_header("x-api-key", api_key)
     try:
         with urlopen(req, timeout=timeout_sec) as resp:  # nosec B310: fixed HTTPS provider URL
             raw = resp.read(ADSB_LOL_MAX_BYTES + 1)
@@ -225,11 +230,16 @@ def _fetch_endpoint(endpoint_path: str, timeout_sec: float) -> tuple[list[dict[s
     except HTTPError as exc:
         if exc.code == 429:
             retry_after = 900.0
-            rst_hdr = exc.headers.get("x-ratelimit-reset") if exc.headers else None
-            if rst_hdr and str(rst_hdr).isdigit():
-                retry_after = max(60.0, min(3600.0, float(rst_hdr)))
+            headers = exc.headers or {}
+            delay = headers.get("Retry-After", "")
+            reset = headers.get("x-ratelimit-reset", "")
+            if str(delay).isdigit():
+                retry_after = max(60.0, float(delay))
+            elif str(reset).isdigit():
+                seconds = float(reset)
+                retry_after = max(60.0, seconds - time.time() if seconds > 1e9 else seconds)
             with _lock:
-                _cooldown_until_mono = time.monotonic() + retry_after
+                _cooldown_until_mono = max(_cooldown_until_mono, time.monotonic() + retry_after)
             logger.warning("ADSB.lol rate-limited (HTTP 429); cooling down for %.0fs", retry_after)
         else:
             logger.warning("ADSB.lol %s returned HTTP %s", endpoint_path, exc.code)
@@ -259,6 +269,11 @@ def _fetch_endpoint(endpoint_path: str, timeout_sec: float) -> tuple[list[dict[s
 
 
 def fetch_adsb_lol_aircraft(timeout_sec: float = 6.0) -> list[dict[str, Any]]:
+    with _refresh:
+        return _refresh_aircraft(timeout_sec)
+
+
+def _refresh_aircraft(timeout_sec: float) -> list[dict[str, Any]]:
     """Fetch rate-budgeted live aircraft from ADSB.lol (A320 + B738 + rotating regional hub)."""
     global _cached_rows, _cached_at_mono, _cooldown_until_mono, _remaining_quota, _hub_cursor
 
@@ -272,7 +287,9 @@ def fetch_adsb_lol_aircraft(timeout_sec: float = 6.0) -> list[dict[str, Any]]:
         if _cached_rows and (now_mono - _cached_at_mono) < ttl:
             return _cached_rows
         if now_mono < _cooldown_until_mono:
-            return _cached_rows or []
+            return []
+        # Throttle empty results and transport failures as well as successes.
+        _cooldown_until_mono = now_mono + 180
         hub_name, hub_lat, hub_lon, hub_dist = _REGIONAL_HUBS[_hub_cursor % len(_REGIONAL_HUBS)]
         _hub_cursor += 1
         endpoints = [
@@ -311,4 +328,4 @@ def fetch_adsb_lol_aircraft(timeout_sec: float = 6.0) -> list[dict[str, Any]]:
                 last_rem,
             )
             return result
-        return _cached_rows or []
+        return []
