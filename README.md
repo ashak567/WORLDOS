@@ -1,22 +1,61 @@
 # WORLDOS
 
-WORLDOS is an evidence-first world model: it stores source data as entities, observations, events, relationships, geometries, and time intervals before it exposes maps, models, or AI explanations.
+WORLDOS is an interactive 3D globe for exploring transport, satellites and natural events. You can follow an aircraft, trace a satellite’s path over Earth or compare reported train positions with nearby stations and tracks.
 
-## First vertical slice
+[Open WORLDOS](https://worldos-two.vercel.app/) · [Run locally](#run-locally) · [Explore the architecture](WORLDOS_ARCHITECTURE.md)
 
-The first slice ingests an actual public World Bank population series and country metadata, persists its evidence and provenance in PostgreSQL/PostGIS, and exposes deterministic temporal, spatial, context, and analytics queries through FastAPI. The React/Cesium client consumes those queries; it is not the system of record.
+## Who is WORLDOS for?
 
-```powershell
-docker compose up --build
+| If you’re a… | Question you can explore | How to use WORLDOS |
+| --- | --- | --- |
+| Geography teacher or student | Where have earthquakes occurred near the coast of Japan? | Turn on the earthquake layer, zoom to Japan and compare the locations and times of reported events. |
+| Transport researcher or transit enthusiast | Which trains in Finland have recently reported a position near a station? | Combine railway infrastructure with live train positions. Select a train to check the source and age of its report. |
+| Aviation or maritime enthusiast | How does a planned route compare with traffic in the area? | Plot a route between airports or seaports, then turn on aircraft or vessel positions to see nearby traffic where coverage is available. |
+| Astronomy educator or space enthusiast | Which parts of Earth does a satellite pass over? | Search for a satellite and select it to see its ground track, the path directly beneath it on Earth. |
+| Developer or data journalist | How has India’s population changed over time? | Import the World Bank series using the example below and query the dated observations through the API for a chart or analysis. |
+
+## Try it on the globe
+
+**Find a train near Helsinki.** Open **Live Train Positions** in the intelligence dock, expand **Train & bus coverage** and choose Finland. Zoom in around Helsinki and enable railway infrastructure. Select a train on the globe or in the vehicle list to inspect its latest report.
+
+The tracks and stations come from OpenStreetMap. The train positions come from Fintraffic. If you see tracks but no trains, check the feed status before drawing conclusions. A gap in reporting can leave the map empty even when trains are running.
+
+Live coverage varies by provider and region. A planned route does not confirm a scheduled service, and a vehicle marker shows the last reported position. Check the operator directly for travel decisions.
+
+## Run locally
+
+You’ll need Git, Docker with Compose, and Node.js with npm. From a terminal, clone the repository and start PostgreSQL/PostGIS and the FastAPI server.
+
+```sh
+git clone https://github.com/ashak567/WORLDOS.git
+cd WORLDOS
+docker compose up -d --build
 ```
 
-Then run an ingestion (the database needs to be running):
+Once the [API health check](http://localhost:8000/health) responds, start the web client.
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Open the URL printed by Vite (usually [localhost:5173](http://localhost:5173)). The development client connects to [the local API](http://localhost:8000/docs) by default. Some layers and the assistant require separate provider credentials.
+
+### Example API workflow
+
+With the local API running, use PowerShell to import India’s population series from the World Bank and retrieve up to five population observations.
 
 ```powershell
 Invoke-RestMethod -Method Post http://localhost:8000/ingest/world-bank/population/IND
+Invoke-RestMethod -Method Get "http://localhost:8000/observations?measure=population.total&limit=5"
 ```
 
-The API documentation is at `http://localhost:8000/docs`; the client is at `http://localhost:5173` when started from `frontend`.
+On a fresh database, the observations come from the India import. If you’ve imported multiple countries, add `&entity_id=<country UUID>` to the second URL to filter by country.
+
+## How WORLDOS handles data
+
+WORLDOS stores imported observations with their sources, locations and time intervals in PostgreSQL/PostGIS. The FastAPI server exposes queries by place and time, and the React/Cesium client displays the results. Some layers, such as railway infrastructure, fetch data on demand. The [transit documentation](docs/transit-feeds.md) explains how WORLDOS handles missing timestamps and stale positions.
 
 ## Assistant
 
